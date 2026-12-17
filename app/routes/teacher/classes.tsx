@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import { useSearchParams, Link } from "react-router";
 import { Navbar } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
@@ -16,9 +16,11 @@ import {
   getDistinctStudentClasses,
   assignStudentsToClass,
   getAllStudents,
-  getAllTeachers,
   assignTeacherToClass,
   removeTeacherFromClass,
+  getPendingClassRequests,
+  reviewClassStudentRequest,
+  getAllTeachers,
 } from "../../lib/db";
 import { exportClassStudentsToExcel } from "../../lib/exportExcel";
 import type { ClassRoom, ClassStudent, UserProfile } from "../../lib/types";
@@ -47,6 +49,7 @@ import {
   CheckSquare,
   GraduationCap,
   Layers,
+  Clock,
 } from "lucide-react";
 
 export const SUBJECT_OPTIONS = [
@@ -114,6 +117,13 @@ export default function TeacherClassesPage() {
   const [students, setStudents] = useState<ClassStudent[]>([]);
   const [studentsLoading, setStudentsLoading] = useState(false);
   const [studentSearchQuery, setStudentSearchQuery] = useState("");
+  const [filterEnrolledAdminClass, setFilterEnrolledAdminClass] = useState<string>("all");
+
+  // Tab view in Active Class: "students" or "pending"
+  const [activeClassTab, setActiveClassTab] = useState<"students" | "pending">("students");
+  const [pendingRequests, setPendingRequests] = useState<ClassStudent[]>([]);
+  const [reviewingStudentId, setReviewingStudentId] = useState<string | null>(null);
+  const [bulkReviewing, setBulkReviewing] = useState(false);
 
   // Modals for Student CRUD
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
@@ -152,7 +162,9 @@ export default function TeacherClassesPage() {
   useEffect(() => {
     if (userProfile?.uid) {
       loadClasses();
-      getAllTeachers().then(setAllTeachers).catch(() => {});
+      if (typeof getAllTeachers === "function") {
+        getAllTeachers().then(setAllTeachers).catch(() => {});
+      }
     }
   }, [userProfile?.uid]);
 
@@ -193,14 +205,67 @@ export default function TeacherClassesPage() {
   async function loadStudents(classId: string) {
     setStudentsLoading(true);
     try {
-      const list = await getClassStudents(classId);
+      const [list, pending] = await Promise.all([
+        getClassStudents(classId),
+        getPendingClassRequests(classId),
+      ]);
       setStudents(list);
+      setPendingRequests(pending);
     } catch (err) {
       console.error("Lỗi tải danh sách học sinh:", err);
     } finally {
       setStudentsLoading(false);
     }
   }
+
+  const handleReviewRequest = async (
+    studentId: string,
+    decision: "approved" | "rejected"
+  ) => {
+    if (!activeClass || !userProfile?.uid) return;
+    setReviewingStudentId(studentId);
+    try {
+      await reviewClassStudentRequest(
+        activeClass.id,
+        studentId,
+        userProfile.uid,
+        decision
+      );
+      await loadStudents(activeClass.id);
+      await loadClasses();
+    } catch (err: any) {
+      alert("Lỗi khi xử lý phê duyệt: " + err.message);
+    } finally {
+      setReviewingStudentId(null);
+    }
+  };
+
+  const handleApproveAllPending = async () => {
+    if (!activeClass || !userProfile?.uid || pendingRequests.length === 0) return;
+    if (
+      !confirm(
+        `Bạn có chắc chắn muốn phê duyệt tất cả ${pendingRequests.length} học sinh đang chờ vào lớp?`
+      )
+    )
+      return;
+    setBulkReviewing(true);
+    try {
+      for (const req of pendingRequests) {
+        await reviewClassStudentRequest(
+          activeClass.id,
+          req.studentId,
+          userProfile.uid,
+          "approved"
+        );
+      }
+      await loadStudents(activeClass.id);
+      await loadClasses();
+    } catch (err: any) {
+      alert("Lỗi khi phê duyệt hàng loạt: " + err.message);
+    } finally {
+      setBulkReviewing(false);
+    }
+  };
 
   // Copy code helper
   const handleCopyCode = (code: string, id: string) => {
@@ -378,49 +443,58 @@ export default function TeacherClassesPage() {
     setAddStudentTab("adminGroup");
     setShowAddStudentModal(true);
 
-    // Tự động tải danh sách các lớp sinh hoạt hành chính từ CSDL chung
+    // Tự động tải danh sách các lớp hành chính cố định từ CSDL chung của trường
     try {
       const distinctList = await getDistinctStudentClasses();
       setAdminClasses(distinctList);
+      
+      // Ưu tiên chọn lớp hành chính có tên xuất hiện trong tên lớp bộ môn hiện tại (ví dụ: Toán 10A1 -> 10A1)
+      let defaultClass = "";
       if (distinctList.length > 0) {
-        // Ưu tiên chọn lớp có tên xuất hiện trong tên lớp bộ môn hiện tại
-        const matched = distinctList.find((c) => activeClass?.name?.toLowerCase().includes(c.className.toLowerCase()));
-        const defaultClass = matched ? matched.className : distinctList[0].className;
-        setSelectedAdminClass(defaultClass);
-        loadAdminClassStudents(defaultClass);
+        const matched = distinctList.find((c) =>
+          activeClass?.name?.toLowerCase().includes(c.className.toLowerCase())
+        );
+        defaultClass = matched ? matched.className : distinctList[0].className;
       }
+      setSelectedAdminClass(defaultClass);
+      loadAdminClassStudents(defaultClass);
     } catch (err) {
       console.error("Lỗi lấy danh sách lớp sinh hoạt:", err);
     }
   };
 
   const loadAdminClassStudents = async (className: string) => {
-    if (!className) {
-      setAdminClassStudents([]);
-      return;
-    }
     setLoadingAdminStudents(true);
     try {
-      const list = await getAllStudents({ className });
+      // Nếu className rỗng, tải tất cả học sinh trong CSDL chung; nếu có, lọc theo lớp hành chính
+      const list = className ? await getAllStudents({ className }) : await getAllStudents();
       setAdminClassStudents(list);
-      // Mặc định chọn tất cả học sinh chưa có trong lớp bộ môn này
+
+      // Mặc định chọn trước tất cả học sinh trong danh sách chưa có trong lớp bộ môn này
       const currentStudentIds = new Set(students.map((s) => s.studentId));
       const notYetEnrolled = list.filter((s) => !currentStudentIds.has(s.uid)).map((s) => s.uid);
       setSelectedStudentUids(notYetEnrolled);
     } catch (err) {
-      console.error("Lỗi tải học sinh theo lớp sinh hoạt:", err);
+      console.error("Lỗi tải học sinh theo lớp hành chính:", err);
     } finally {
       setLoadingAdminStudents(false);
     }
   };
 
+  // Chọn/bỏ chọn tất cả học sinh đang hiển thị sau khi lọc mà chưa tham gia lớp bộ môn
   const handleToggleSelectAllAdminStudents = () => {
     const currentStudentIds = new Set(students.map((s) => s.studentId));
-    const eligibleStudents = adminClassStudents.filter((s) => !currentStudentIds.has(s.uid));
-    if (selectedStudentUids.length === eligibleStudents.length) {
-      setSelectedStudentUids([]);
+    const displayedEligible = filteredAdminStudents.filter((s) => !currentStudentIds.has(s.uid));
+    const allDisplayedSelected =
+      displayedEligible.length > 0 &&
+      displayedEligible.every((s) => selectedStudentUids.includes(s.uid));
+
+    if (allDisplayedSelected) {
+      const displayedIdsSet = new Set(displayedEligible.map((s) => s.uid));
+      setSelectedStudentUids((prev) => prev.filter((id) => !displayedIdsSet.has(id)));
     } else {
-      setSelectedStudentUids(eligibleStudents.map((s) => s.uid));
+      const toAdd = displayedEligible.map((s) => s.uid);
+      setSelectedStudentUids((prev) => Array.from(new Set([...prev, ...toAdd])));
     }
   };
 
@@ -434,13 +508,16 @@ export default function TeacherClassesPage() {
     if (!activeClass || selectedStudentUids.length === 0) return;
     setSavingAction(true);
     try {
-      const res = await assignStudentsToClass(selectedStudentUids, activeClass.id);
-      alert(`Đã thêm thành công ${res.count} học sinh của lớp ${selectedAdminClass} vào lớp ${activeClass.name}!`);
+      const res = await assignStudentsToClass(selectedStudentUids, activeClass.id, userProfile?.uid);
+      const targetLabel = selectedAdminClass ? `lớp ${selectedAdminClass}` : "CSDL dùng chung";
+      const skippedNote = res.skippedCount > 0 ? ` (Bỏ qua ${res.skippedCount} học sinh đã có trong lớp)` : "";
+      alert(`Đã thêm thành công ${res.addedCount} học sinh của ${targetLabel} vào lớp "${activeClass.name}"${skippedNote}!`);
       setShowAddStudentModal(false);
+      setSelectedStudentUids([]);
       await loadStudents(activeClass.id);
       await loadClasses();
     } catch (err: any) {
-      alert("Lỗi thêm học sinh: " + err.message);
+      alert("Lỗi thêm học sinh: " + (err?.message || ""));
     } finally {
       setSavingAction(false);
     }
@@ -454,7 +531,8 @@ export default function TeacherClassesPage() {
       (s) =>
         (s.name && s.name.toLowerCase().includes(q)) ||
         (s.studentCode && s.studentCode.toLowerCase().includes(q)) ||
-        (s.username && s.username.toLowerCase().includes(q))
+        (s.username && s.username.toLowerCase().includes(q)) ||
+        (s.className && s.className.toLowerCase().includes(q))
     );
   }, [adminClassStudents, adminStudentSearch]);
 
@@ -490,21 +568,30 @@ export default function TeacherClassesPage() {
     }
   };
 
-  const handleSearchRegisteredUsers = async (term: string) => {
+  const searchDebounceRef = useRef<any>(null);
+
+  const handleSearchRegisteredUsers = (term: string) => {
     setUserSearchTerm(term);
     if (!term.trim()) {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
       setUserSearchResults([]);
+      setSearchingUsers(false);
       return;
     }
+
     setSearchingUsers(true);
-    try {
-      const results = await searchRegisteredStudents(term);
-      setUserSearchResults(results);
-    } catch (err) {
-      console.error("Tìm kiếm học sinh:", err);
-    } finally {
-      setSearchingUsers(false);
-    }
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+
+    searchDebounceRef.current = setTimeout(async () => {
+      try {
+        const results = await searchRegisteredStudents(term, 20);
+        setUserSearchResults(results);
+      } catch (err) {
+        console.error("Tìm kiếm học sinh:", err);
+      } finally {
+        setSearchingUsers(false);
+      }
+    }, 300);
   };
 
   const handleAddExistingUser = async (user: UserProfile) => {
@@ -612,10 +699,16 @@ export default function TeacherClassesPage() {
 
   const handleRemoveStudent = async (studentId: string, studentName: string) => {
     if (!activeClass) return;
-    if (!confirm(`Bạn có chắc muốn xóa học sinh "${studentName}" ra khỏi lớp này?`)) return;
+    if (
+      !confirm(
+        `Bạn có chắc muốn xóa học sinh "${studentName}" ra khỏi lớp học bộ môn "${activeClass.name}"?\n(Hồ sơ học sinh trong CSDL chung và các lớp bộ môn khác vẫn được bảo toàn nguyên vẹn)`
+      )
+    ) {
+      return;
+    }
 
     try {
-      await removeStudentFromClass(activeClass.id, studentId);
+      await removeStudentFromClass(activeClass.id, studentId, userProfile?.uid);
       await loadStudents(activeClass.id);
       await loadClasses();
     } catch (err: any) {
@@ -628,17 +721,35 @@ export default function TeacherClassesPage() {
     await exportClassStudentsToExcel(activeClass.name, filteredStudents);
   };
 
-  // Filter students based on search query
+  // Danh sách các lớp hành chính của các học sinh hiện đang có mặt trong lớp học bộ môn
+  const enrolledAdminClasses = useMemo(() => {
+    const set = new Set<string>();
+    students.forEach((s) => {
+      if (s.className && s.className.trim()) {
+        set.add(s.className.trim());
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "vi", { numeric: true }));
+  }, [students]);
+
+  // Lọc học sinh trong lớp học bộ môn theo ô tìm kiếm và bộ lọc lớp hành chính
   const filteredStudents = useMemo(() => {
+    let result = students;
+    if (filterEnrolledAdminClass !== "all") {
+      result = result.filter((s) => (s.className || "").trim() === filterEnrolledAdminClass);
+    }
     const q = studentSearchQuery.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter(
-      (s) =>
-        (s.studentName && s.studentName.toLowerCase().includes(q)) ||
-        (s.studentEmail && s.studentEmail.toLowerCase().includes(q)) ||
-        (s.studentCode && s.studentCode.toLowerCase().includes(q))
-    );
-  }, [students, studentSearchQuery]);
+    if (q) {
+      result = result.filter(
+        (s) =>
+          (s.studentName && s.studentName.toLowerCase().includes(q)) ||
+          (s.studentEmail && s.studentEmail.toLowerCase().includes(q)) ||
+          (s.studentCode && s.studentCode.toLowerCase().includes(q)) ||
+          (s.className && s.className.toLowerCase().includes(q))
+      );
+    }
+    return result;
+  }, [students, filterEnrolledAdminClass, studentSearchQuery]);
 
   return (
     <ProtectedRoute allowedRole="teacher">
@@ -946,32 +1057,203 @@ export default function TeacherClassesPage() {
                 </div>
               </div>
 
-              {/* Student Search & Stats Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={studentSearchQuery}
-                    onChange={(e) => setStudentSearchQuery(e.target.value)}
-                    placeholder="Tìm theo họ tên, email hoặc mã học sinh..."
-                    className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                  />
-                  {studentSearchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setStudentSearchQuery("")}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+              {/* Tabs chuyển đổi: Học sinh chính thức vs Yêu cầu chờ duyệt */}
+              <div className="flex items-center gap-2 border-b border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setActiveClassTab("students")}
+                  className={`pb-3 px-4 text-xs font-bold transition-all relative flex items-center gap-2 ${
+                    activeClassTab === "students"
+                      ? "text-indigo-600 border-b-2 border-indigo-600 font-black"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <Users className="w-4 h-4" />
+                  <span>Danh sách học sinh ({students.length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveClassTab("pending")}
+                  className={`pb-3 px-4 text-xs font-bold transition-all relative flex items-center gap-2 ${
+                    activeClassTab === "pending"
+                      ? "text-amber-600 border-b-2 border-amber-500 font-black"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <Clock className="w-4 h-4 text-amber-500" />
+                  <span>Yêu cầu chờ duyệt</span>
+                  {pendingRequests.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white animate-pulse">
+                      {pendingRequests.length}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {activeClassTab === "pending" ? (
+                /* ================= VIEW 2B: QUẢN LÝ YÊU CẦU CHỜ PHÊ DUYỆT ================= */
+                <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+                  <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+                    <div>
+                      <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-amber-500" />
+                        Danh sách học sinh gửi mã xin tham gia lớp
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Học sinh cần được phê duyệt mới được cấp quyền truy cập đề thi và tham gia lớp học
+                      </p>
+                    </div>
+
+                    {pendingRequests.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={bulkReviewing}
+                        onClick={handleApproveAllPending}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 transition-colors disabled:opacity-50 self-start sm:self-auto"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{bulkReviewing ? "Đang duyệt tất cả..." : `Duyệt tất cả (${pendingRequests.length})`}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {studentsLoading ? (
+                    <div className="flex flex-col items-center justify-center p-16">
+                      <div className="w-7 h-7 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
+                      <p className="text-xs text-slate-400 mt-3 font-medium">Đang tải danh sách chờ duyệt...</p>
+                    </div>
+                  ) : pendingRequests.length === 0 ? (
+                    <div className="p-16 text-center space-y-3">
+                      <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-500 flex items-center justify-center mx-auto">
+                        <Clock className="w-6 h-6" />
+                      </div>
+                      <h4 className="font-bold text-slate-800 text-sm">Hiện không có yêu cầu nào đang chờ duyệt</h4>
+                      <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                        Khi học sinh nhập mã tham gia <span className="font-mono font-bold text-indigo-600">{activeClass.joinCode}</span>, yêu cầu sẽ xuất hiện tại đây để bạn phê duyệt.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-100 bg-slate-50/50 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                            <th className="py-3 px-4">STT</th>
+                            <th className="py-3 px-4">Họ và tên</th>
+                            <th className="py-3 px-4">Mã học sinh</th>
+                            <th className="py-3 px-4">Email</th>
+                            <th className="py-3 px-4">Thời gian xin vào</th>
+                            <th className="py-3 px-4 text-right">Thao tác phê duyệt</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-xs">
+                          {pendingRequests.map((st, idx) => (
+                            <tr key={st.studentId} className="hover:bg-slate-50/60 transition-colors">
+                              <td className="py-3.5 px-4 font-mono text-slate-400 font-bold">{idx + 1}</td>
+                              <td className="py-3.5 px-4">
+                                <div className="flex items-center gap-2.5">
+                                  <div className="w-7 h-7 rounded-full bg-amber-100 text-amber-700 font-bold text-xs flex items-center justify-center shrink-0 uppercase">
+                                    {st.studentName ? st.studentName.charAt(0) : "H"}
+                                  </div>
+                                  <div>
+                                    <span className="font-bold text-slate-800 block">{st.studentName}</span>
+                                    {st.className && (
+                                      <span className="text-[10px] text-slate-400">Lớp hành chính: {st.className}</span>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 font-mono font-bold text-slate-700">
+                                {st.studentCode || "—"}
+                              </td>
+                              <td className="py-3.5 px-4 text-slate-500">
+                                {st.studentEmail || "—"}
+                              </td>
+                              <td className="py-3.5 px-4 text-slate-400 text-[11px]">
+                                {formatDate(st.requestedAt)}
+                              </td>
+                              <td className="py-3.5 px-4 text-right">
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={reviewingStudentId === st.studentId}
+                                    onClick={() => handleReviewRequest(st.studentId, "approved")}
+                                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs flex items-center gap-1 transition-colors disabled:opacity-50"
+                                    title="Duyệt vào lớp"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>{reviewingStudentId === st.studentId ? "Đang duyệt..." : "Duyệt"}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={reviewingStudentId === st.studentId}
+                                    onClick={() => handleReviewRequest(st.studentId, "rejected")}
+                                    className="px-3.5 py-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 font-bold text-xs transition-colors flex items-center gap-1 disabled:opacity-50"
+                                    title="Từ chối yêu cầu"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                    <span>Từ chối</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </div>
+              ) : (
+                /* ================= VIEW 2A: DANH SÁCH HỌC SINH CHÍNH THỨC ================= */
+                <>
+                  {/* Student Search & Filters Bar */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1 max-w-xl">
+                      {/* Ô tìm kiếm */}
+                      <div className="relative flex-1">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={studentSearchQuery}
+                          onChange={(e) => setStudentSearchQuery(e.target.value)}
+                          placeholder="Tìm theo họ tên, mã HS, email, lớp hành chính..."
+                          className="w-full pl-10 pr-8 py-2.5 rounded-2xl border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                        />
+                        {studentSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setStudentSearchQuery("")}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
 
-                <span className="text-xs font-bold text-slate-500">
-                  Hiển thị {filteredStudents.length} / {students.length} học sinh
-                </span>
-              </div>
+                      {/* Lọc theo lớp hành chính của thành viên trong lớp */}
+                      {enrolledAdminClasses.length > 0 && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Filter className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
+                          <select
+                            value={filterEnrolledAdminClass}
+                            onChange={(e) => setFilterEnrolledAdminClass(e.target.value)}
+                            className="px-3 py-2.5 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                          >
+                            <option value="all">Tất cả lớp hành chính ({students.length})</option>
+                            {enrolledAdminClasses.map((ac) => (
+                              <option key={ac} value={ac}>
+                                Lớp hành chính: {ac}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+
+                    <span className="text-xs font-bold text-slate-500 shrink-0">
+                      Hiển thị {filteredStudents.length} / {students.length} học sinh
+                    </span>
+                  </div>
 
               {/* Student Table */}
               <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -1011,7 +1293,7 @@ export default function TeacherClassesPage() {
                       <div>
                         <h4 className="font-bold text-slate-800 text-sm">Không tìm thấy học sinh</h4>
                         <p className="text-xs text-slate-400 mt-1">
-                          Không có học sinh nào khớp với từ khóa "{studentSearchQuery}".
+                          Không có học sinh nào khớp với bộ lọc hoặc từ khóa "{studentSearchQuery}".
                         </p>
                       </div>
                     )}
@@ -1024,6 +1306,7 @@ export default function TeacherClassesPage() {
                           <th className="py-3.5 px-6 w-14">STT</th>
                           <th className="py-3.5 px-6">Họ và tên</th>
                           <th className="py-3.5 px-4">Mã học sinh</th>
+                          <th className="py-3.5 px-4">Lớp hành chính</th>
                           <th className="py-3.5 px-4">Email</th>
                           <th className="py-3.5 px-4">Ngày vào lớp</th>
                           <th className="py-3.5 px-6 text-right">Thao tác</th>
@@ -1050,6 +1333,15 @@ export default function TeacherClassesPage() {
                                 </span>
                               ) : (
                                 <span className="text-slate-300">—</span>
+                              )}
+                            </td>
+                            <td className="py-4 px-4">
+                              {st.className ? (
+                                <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                  {st.className}
+                                </span>
+                              ) : (
+                                <span className="text-slate-300 italic text-[11px]">Chưa phân lớp</span>
                               )}
                             </td>
                             <td className="py-4 px-4 text-slate-500">
@@ -1092,8 +1384,10 @@ export default function TeacherClassesPage() {
                   </div>
                 )}
               </div>
-            </div>
+            </>
           )}
+        </div>
+      )}
 
           {/* ================= MODAL TẠO LỚP HỌC MỚI ================= */}
           {showCreateClassModal && (
@@ -1492,19 +1786,19 @@ export default function TeacherClassesPage() {
           {/* ================= MODAL THÊM HỌC SINH VÀO LỚP ================= */}
           {showAddStudentModal && activeClass && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-              <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-xl p-6">
+              <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl p-6">
                 <div className="flex items-center justify-between mb-2">
-                  <h3 className="font-bold text-slate-900 text-base">Thêm học sinh vào lớp</h3>
+                  <h3 className="font-bold text-slate-900 text-base">Thêm học sinh vào lớp học</h3>
                   <button
                     type="button"
                     onClick={() => setShowAddStudentModal(false)}
-                    className="p-1 text-slate-400 hover:text-slate-600"
+                    className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
                 <p className="text-xs text-slate-500 mb-4">
-                  Lớp: <span className="font-bold text-indigo-600">{activeClass.name}</span>
+                  Lớp bộ môn: <span className="font-bold text-indigo-600">{activeClass.name}</span>
                   {activeClass.subject && <span className="ml-2 font-semibold text-slate-600">• Môn: {activeClass.subject}</span>}
                 </p>
 
@@ -1513,13 +1807,13 @@ export default function TeacherClassesPage() {
                   <button
                     type="button"
                     onClick={() => setAddStudentTab("adminGroup")}
-                    className={`flex-1 min-w-[120px] py-1.5 text-xs font-bold rounded-xl transition-all ${
+                    className={`flex-1 min-w-[130px] py-1.5 text-xs font-bold rounded-xl transition-all ${
                       addStudentTab === "adminGroup"
                         ? "bg-white text-indigo-700 shadow-xs"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
-                    Lọc CSDL chung
+                    CSDL học sinh theo lớp
                   </button>
                   <button
                     type="button"
@@ -1556,93 +1850,161 @@ export default function TeacherClassesPage() {
                   </button>
                 </div>
 
-                {/* TAB 0: LỌC TỪ CSDL HỌC SINH CHUNG CỦA TRƯỜNG */}
+                {/* TAB 0: CSDL HỌC SINH DÙNG CHUNG PHÂN THEO LỚP HÀNH CHÍNH */}
                 {addStudentTab === "adminGroup" && (
                   <div className="space-y-4">
-                    <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-2xl text-xs text-indigo-900 flex items-start gap-2">
+                    <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-2xl text-xs text-indigo-900 flex items-start gap-2.5">
                       <Filter className="w-4 h-4 text-indigo-600 mt-0.5 shrink-0" />
                       <div>
-                        <p className="font-bold">Lọc theo Lớp sinh hoạt hành chính từ CSDL trường</p>
+                        <p className="font-bold">CSDL học sinh dùng chung toàn trường</p>
                         <p className="text-[11px] text-indigo-700 mt-0.5">
-                          Chọn lớp sinh hoạt (ví dụ: 11A1, 10A3...) để lấy danh sách học sinh, sau đó chọn tất cả hoặc tích chọn các học sinh cần thêm vào lớp môn học này.
+                          Chọn lớp hành chính để xem danh sách toàn bộ học sinh của lớp đó, sau đó chọn tất cả hoặc chọn các học sinh cần thêm vào lớp học phần này.
                         </p>
                       </div>
                     </div>
 
-                    {/* Dropdown chọn lớp sinh hoạt */}
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                        Lớp sinh hoạt / Khối lớp trong CSDL trường:
-                      </label>
+                    {/* Bộ lọc chọn lớp hành chính & Ô tìm kiếm */}
+                    <div className="space-y-2">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <select
-                          value={selectedAdminClass}
-                          onChange={(e) => {
-                            setSelectedAdminClass(e.target.value);
-                            loadAdminClassStudents(e.target.value);
-                          }}
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                        >
-                          {adminClasses.length === 0 ? (
-                            <option value="">Chưa có dữ liệu lớp học sinh</option>
-                          ) : (
-                            adminClasses.map((ac) => (
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Chọn Lớp hành chính:
+                          </label>
+                          <select
+                            value={selectedAdminClass}
+                            onChange={(e) => {
+                              setSelectedAdminClass(e.target.value);
+                              loadAdminClassStudents(e.target.value);
+                            }}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                          >
+                            <option value="">-- Tất cả lớp hành chính (Toàn trường) --</option>
+                            {adminClasses.map((ac) => (
                               <option key={ac.className} value={ac.className}>
-                                Lớp {ac.className} ({ac.count} học sinh) {ac.grade ? `- ${ac.grade}` : ""}
+                                Lớp {ac.className} ({ac.count} học sinh){ac.grade ? ` - ${ac.grade}` : ""}
                               </option>
-                            ))
-                          )}
-                        </select>
+                            ))}
+                          </select>
+                        </div>
 
-                        {/* Ô lọc tìm nhanh trong lớp sinh hoạt */}
-                        <div className="relative">
-                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="text"
-                            value={adminStudentSearch}
-                            onChange={(e) => setAdminStudentSearch(e.target.value)}
-                            placeholder="Tìm theo tên hoặc mã HS..."
-                            className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                          />
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Tìm nhanh học sinh:
+                          </label>
+                          <div className="relative">
+                            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="text"
+                              value={adminStudentSearch}
+                              onChange={(e) => setAdminStudentSearch(e.target.value)}
+                              placeholder="Tìm theo họ tên, mã HS..."
+                              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                            />
+                          </div>
                         </div>
                       </div>
+
+                      {/* Thanh chuyển nhanh giữa các lớp hành chính dạng Chip Buttons */}
+                      {adminClasses.length > 0 && (
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedAdminClass("");
+                              loadAdminClassStudents("");
+                            }}
+                            className={`px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+                              selectedAdminClass === ""
+                                ? "bg-indigo-600 text-white shadow-xs"
+                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            }`}
+                          >
+                            Tất cả ({adminClasses.reduce((sum, c) => sum + c.count, 0)})
+                          </button>
+                          {adminClasses.map((ac) => (
+                            <button
+                              key={ac.className}
+                              type="button"
+                              onClick={() => {
+                                setSelectedAdminClass(ac.className);
+                                loadAdminClassStudents(ac.className);
+                              }}
+                              className={`px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+                                selectedAdminClass === ac.className
+                                  ? "bg-indigo-600 text-white shadow-xs"
+                                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              }`}
+                            >
+                              Lớp {ac.className} ({ac.count})
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* Toolbar chọn tất cả */}
-                    <div className="flex items-center justify-between py-1 px-1 text-xs">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleToggleSelectAllAdminStudents}
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-800"
-                        >
-                          <CheckSquare className="w-4 h-4" /> Chọn tất cả chưa vào lớp
-                        </button>
-                        <span className="text-slate-300">|</span>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedStudentUids([])}
-                          className="text-xs text-slate-400 hover:text-slate-600"
-                        >
-                          Bỏ chọn
-                        </button>
-                      </div>
+                    {(() => {
+                      const currentStudentIds = new Set(students.map((s) => s.studentId));
+                      const displayedEligible = filteredAdminStudents.filter((s) => !currentStudentIds.has(s.uid));
+                      const allDisplayedSelected =
+                        displayedEligible.length > 0 &&
+                        displayedEligible.every((s) => selectedStudentUids.includes(s.uid));
 
-                      <span className="font-bold text-slate-600">
-                        Đã chọn: <span className="text-indigo-600 font-black">{selectedStudentUids.length}</span> / {adminClassStudents.length} học sinh
-                      </span>
-                    </div>
+                      return (
+                        <div className="flex items-center justify-between py-1 px-1 text-xs">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={handleToggleSelectAllAdminStudents}
+                              disabled={displayedEligible.length === 0}
+                              className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
+                            >
+                              <CheckSquare className="w-4 h-4" />
+                              {allDisplayedSelected
+                                ? "Bỏ chọn đang hiển thị"
+                                : `Chọn tất cả chưa vào lớp (${displayedEligible.length})`}
+                            </button>
+                            <span className="text-slate-300">|</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedStudentUids([])}
+                              disabled={selectedStudentUids.length === 0}
+                              className="text-xs text-slate-400 hover:text-slate-600 disabled:opacity-50"
+                            >
+                              Bỏ chọn hết
+                            </button>
+                          </div>
+
+                          <span className="font-bold text-slate-600">
+                            Đã chọn: <span className="text-indigo-600 font-black">{selectedStudentUids.length}</span> / {filteredAdminStudents.length} học sinh hiển thị
+                          </span>
+                        </div>
+                      );
+                    })()}
 
                     {/* Danh sách học sinh của lớp sinh hoạt */}
-                    <div className="max-h-56 overflow-y-auto space-y-1.5 border border-slate-200 rounded-2xl p-2 bg-slate-50/50">
+                    <div className="max-h-72 overflow-y-auto space-y-1.5 border border-slate-200 rounded-2xl p-2 bg-slate-50/50">
                       {loadingAdminStudents ? (
                         <div className="py-8 text-center text-xs text-slate-400">
                           <div className="w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
-                          Đang tải danh sách học sinh lớp {selectedAdminClass}...
+                          Đang tải danh sách học sinh từ CSDL trường...
+                        </div>
+                      ) : adminClasses.length === 0 && filteredAdminStudents.length === 0 ? (
+                        <div className="py-8 text-center space-y-2">
+                          <p className="text-xs text-slate-500 font-medium">
+                            Chưa có dữ liệu học sinh trong CSDL chung của trường.
+                          </p>
+                          <Link
+                            to="/t/students"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg"
+                          >
+                            <Users className="w-3.5 h-3.5" />
+                            Đến trang Quản lý học sinh để nhập Excel/CSV
+                          </Link>
                         </div>
                       ) : filteredAdminStudents.length === 0 ? (
                         <p className="text-center text-xs text-slate-400 py-6">
-                          Không có học sinh nào phù hợp.
+                          Không có học sinh nào phù hợp với bộ lọc hiện tại.
                         </p>
                       ) : (
                         filteredAdminStudents.map((usr) => {
@@ -1672,26 +2034,36 @@ export default function TeacherClassesPage() {
                                   className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                                 />
                                 <div>
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="font-bold text-xs text-slate-900">{usr.name}</span>
                                     {usr.studentCode && (
                                       <span className="font-mono text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-semibold">
                                         {usr.studentCode}
                                       </span>
                                     )}
+                                    {usr.className && (
+                                      <span className="text-[10px] bg-indigo-50 text-indigo-700 font-bold px-1.5 py-0.5 rounded border border-indigo-100">
+                                        Lớp: {usr.className}
+                                      </span>
+                                    )}
+                                    {usr.gender && (
+                                      <span className="text-[10px] text-slate-400 font-normal">
+                                        • {usr.gender}
+                                      </span>
+                                    )}
                                   </div>
                                   <span className="text-[11px] text-slate-400">
-                                    {usr.username || usr.email}
+                                    {usr.username || usr.email} {usr.dob ? `• NS: ${usr.dob}` : ""}
                                   </span>
                                 </div>
                               </div>
 
                               {isEnrolled ? (
-                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md shrink-0">
                                   Đã trong lớp
                                 </span>
                               ) : isSelected ? (
-                                <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/70 px-2 py-0.5 rounded-md">
+                                <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/70 px-2 py-0.5 rounded-md shrink-0">
                                   Đã chọn
                                 </span>
                               ) : null}

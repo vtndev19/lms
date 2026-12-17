@@ -52,7 +52,7 @@ export async function exportResultsToExcel(examTitle: string, attempts: Attempt[
  */
 export async function exportClassStudentsToExcel(
   className: string,
-  students: { studentName: string; studentEmail?: string; studentCode?: string; joinedAt?: any }[]
+  students: { studentName: string; studentEmail?: string; studentCode?: string; className?: string; joinedAt?: any }[]
 ) {
   const XLSX = await import("xlsx");
 
@@ -60,6 +60,7 @@ export async function exportClassStudentsToExcel(
     "STT": idx + 1,
     "Họ và tên": st.studentName || "Học sinh",
     "Mã học sinh": st.studentCode || "—",
+    "Lớp hành chính": st.className || "—",
     "Email": st.studentEmail || "—",
     "Ngày tham gia": formatDate(st.joinedAt),
   }));
@@ -72,6 +73,7 @@ export async function exportClassStudentsToExcel(
     { wch: 6 },
     { wch: 26 },
     { wch: 14 },
+    { wch: 16 },
     { wch: 26 },
     { wch: 20 },
   ];

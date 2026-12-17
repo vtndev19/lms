@@ -85,15 +85,17 @@ export const Navbar: React.FC = () => {
           {/* Right Action & User Profile */}
           <div className="flex items-center gap-3">
             {/* Role indicator badge */}
-            <span
-              className={`hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${
-                isTeacher
-                  ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
-              }`}
-            >
-              {isTeacher ? "Giáo viên" : "Học sinh"}
-            </span>
+            <div className="flex items-center">
+              <span
+                className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${
+                  isTeacher
+                    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                    : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                }`}
+              >
+                {isTeacher ? "Giáo viên" : "Học sinh"}
+              </span>
+            </div>
 
             {/* User Info */}
             <div className="flex items-center gap-2.5 pl-2 sm:border-l border-slate-200">

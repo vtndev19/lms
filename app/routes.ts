@@ -4,6 +4,7 @@ export default [
   index("routes/home.tsx"),
   route("login", "routes/auth/login.tsx"),
   route("register", "routes/auth/register.tsx"),
+  route("select-role", "routes/auth/select-role.tsx"),
 
   // Tuyến đường Giáo viên (Teacher)
   route("t", "routes/teacher/dashboard.tsx"),

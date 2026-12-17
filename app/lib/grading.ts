@@ -18,36 +18,73 @@ export function gradeSingleChoice(correct: string, studentAnswer: any, points: n
   return String(studentAnswer).trim().toLowerCase() === String(correct).trim().toLowerCase() ? points : 0;
 }
 
+/**
+ * Chấm điểm câu hỏi Chọn nhiều đáp án (Multiple Choice):
+ * Điểm câu hỏi được chia đều cho từng đáp án đúng.
+ * Mỗi ý chọn đúng được cộng điểm, chọn ý sai bị trừ để chống tick bừa (tối thiểu 0 điểm).
+ */
 export function gradeMultipleChoice(correct: string[], studentAnswer: any, points: number): number {
   if (!Array.isArray(studentAnswer) || studentAnswer.length === 0) return 0;
+  if (!Array.isArray(correct) || correct.length === 0) return 0;
+
   const correctSet = new Set(correct.map((c) => String(c).trim().toLowerCase()));
   const studentSet = new Set(studentAnswer.map((a) => String(a).trim().toLowerCase()));
 
-  if (correctSet.size !== studentSet.size) return 0;
-  for (const val of correctSet) {
-    if (!studentSet.has(val)) return 0;
-  }
-  return points;
+  // Điểm cho mỗi đáp án đúng: chia đều điểm câu hỏi cho số đáp án đúng
+  const pointPerCorrectOption = points / correctSet.size;
+
+  let correctHits = 0;
+  let wrongHits = 0;
+
+  studentSet.forEach((item) => {
+    if (correctSet.has(item)) {
+      correctHits++;
+    } else {
+      wrongHits++;
+    }
+  });
+
+  // Số ý thực nhận (trừ đi ý chọn sai, tối thiểu 0)
+  const netHits = Math.max(0, correctHits - wrongHits);
+  const earned = netHits * pointPerCorrectOption;
+
+  return Math.round(earned * 100) / 100;
 }
 
+/**
+ * Chấm điểm câu hỏi Đúng / Sai (True / False):
+ * Điểm câu hỏi được chia đều cho từng ý (thường là 4 ý: a, b, c, d).
+ * Mỗi ý học sinh trả lời đúng sẽ nhận (points / tổng số ý) điểm.
+ */
 export function gradeTrueFalse(
   correct: Record<string, boolean>,
   studentAnswer: any,
-  points: number
+  points: number,
+  totalOptions: number = 4
 ): number {
   if (!studentAnswer || typeof studentAnswer !== "object") return 0;
+  if (!correct || typeof correct !== "object") return 0;
+
+  // Lấy danh sách các ý chuẩn trong đáp án (a, b, c, d...)
+  const keys = Object.keys(correct).filter((k) => correct[k] !== undefined && correct[k] !== null);
+  const count = keys.length > 0 ? keys.length : totalOptions || 4;
+
   let matchCount = 0;
-  for (const k of ["a", "b", "c", "d"]) {
+  keys.forEach((k) => {
     const expected = correct[k];
     const actual = studentAnswer[k];
-    if (expected !== undefined && actual !== undefined && actual !== null) {
+    if (actual !== undefined && actual !== null) {
       if (Boolean(actual) === Boolean(expected)) {
         matchCount++;
       }
     }
-  }
-  const ratio = TRUE_FALSE_DEFAULT_RATIOS[matchCount] ?? 0;
-  return Math.round(ratio * points * 100) / 100;
+  });
+
+  // Chia đều điểm cho từng ý
+  const pointPerItem = points / count;
+  const earned = matchCount * pointPerItem;
+
+  return Math.round(earned * 100) / 100;
 }
 
 export function gradeShortAnswer(
@@ -108,7 +145,12 @@ export function evaluateAttempt(
           earned = gradeMultipleChoice(key.correct as string[], studentAns, points);
           break;
         case "truefalse":
-          earned = gradeTrueFalse(key.correct as Record<string, boolean>, studentAns, points);
+          earned = gradeTrueFalse(
+            key.correct as Record<string, boolean>,
+            studentAns,
+            points,
+            q.options?.length || 4
+          );
           break;
         case "short":
           earned = gradeShortAnswer(key.correct as any, studentAns, points);

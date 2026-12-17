@@ -17,13 +17,13 @@ export function getFirebaseErrorMessage(error: any): string {
   const code = error?.code || "";
   switch (code) {
     case "auth/invalid-email":
-      return "Địa chỉ email không hợp lệ.";
+      return "Tên đăng nhập hoặc địa chỉ email không hợp lệ.";
     case "auth/user-not-found":
-      return "Tài khoản không tồn tại. Vui lòng đăng ký trước.";
+      return "Tài khoản không tồn tại. Vui lòng kiểm tra lại tên đăng nhập hoặc mật khẩu.";
     case "auth/wrong-password":
-      return "Mật khẩu không chính xác.";
+      return "Mật khẩu không chính xác. Vui lòng thử lại.";
     case "auth/invalid-credential":
-      return "Email hoặc mật khẩu không chính xác. Vui lòng thử lại.";
+      return "Tên đăng nhập hoặc mật khẩu không chính xác. Vui lòng thử lại.";
     case "auth/email-already-in-use":
       return "Email này đã được đăng ký. Bạn có thể đăng nhập hoặc dùng email khác.";
     case "auth/weak-password":
@@ -45,14 +45,21 @@ export function getFirebaseErrorMessage(error: any): string {
   }
 }
 
+export interface GoogleLoginResult {
+  profile: UserProfile | null;
+  needsRoleSelection: boolean;
+  user: FirebaseUser;
+}
+
 interface AuthContextType {
   currentUser: FirebaseUser | null;
   userProfile: UserProfile | null;
   role: UserRole | null;
   loading: boolean;
-  login: (email: string, pass: string) => Promise<UserProfile>;
+  login: (identifier: string, pass: string) => Promise<UserProfile | null>;
   register: (email: string, pass: string, name: string, role: UserRole) => Promise<UserProfile>;
-  loginWithGoogle: (role?: UserRole) => Promise<UserProfile>;
+  loginWithGoogle: (preferredRole?: UserRole) => Promise<GoogleLoginResult>;
+  selectUserRole: (role: UserRole) => Promise<UserProfile>;
   resetPassword: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUserProfile: () => Promise<UserProfile | null>;
@@ -66,7 +73,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
-  const fetchProfile = useCallback(async (uid: string, fallbackUser?: FirebaseUser | null): Promise<UserProfile> => {
+  const fetchProfile = useCallback(async (uid: string, fallbackUser?: FirebaseUser | null): Promise<UserProfile | null> => {
     try {
       // Giới hạn thời gian chờ Firestore tối đa 3 giây tránh treo màn hình khi mạng chập chờn
       const fetchPromise = getDoc(doc(db, "users", uid));
@@ -75,38 +82,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (userDoc && userDoc.exists()) {
         const data = userDoc.data() as Omit<UserProfile, "uid">;
-        const profile: UserProfile = {
-          uid,
-          ...data,
-          classIds: Array.isArray(data.classIds) ? data.classIds : [],
-        };
-        setUserProfile(profile);
-        return profile;
+        if (data.role) {
+          const profile: UserProfile = {
+            uid,
+            ...data,
+            classIds: Array.isArray(data.classIds) ? data.classIds : [],
+          };
+          setUserProfile(profile);
+          return profile;
+        }
       }
     } catch (err) {
       console.warn("Lỗi đọc Firestore users:", err);
     }
 
-    // Nếu document chưa tồn tại hoặc timeout, tạo mặc định
-    const fallback: UserProfile = {
-      uid,
-      name: fallbackUser?.displayName || fallbackUser?.email?.split("@")[0] || "Người dùng",
-      email: fallbackUser?.email || "",
-      role: "teacher", // Mặc định tài khoản thử nghiệm nếu chưa cấu hình
-      classIds: [],
-    };
-
-    try {
-      await setDoc(doc(db, "users", uid), {
-        ...fallback,
-        createdAt: serverTimestamp(),
-      });
-    } catch (err) {
-      console.warn("Lỗi khởi tạo Firestore users:", err);
-    }
-
-    setUserProfile(fallback);
-    return fallback;
+    // Nếu document chưa tồn tại hoặc chưa chọn role:
+    // KHÔNG tự động tạo fallback với role mặc định để tránh mất quyền lựa chọn của người dùng!
+    setUserProfile(null);
+    return null;
   }, []);
 
   const refreshUserProfile = useCallback(async (): Promise<UserProfile | null> => {
@@ -114,20 +107,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return await fetchProfile(auth.currentUser.uid, auth.currentUser);
   }, [fetchProfile]);
 
-  const switchRole = async (newRole: UserRole): Promise<void> => {
-    if (!auth.currentUser) return;
-    try {
-      const { updateDoc } = await import("firebase/firestore");
-      await updateDoc(doc(db, "users", auth.currentUser.uid), { role: newRole });
-      if (userProfile) {
-        setUserProfile({ ...userProfile, role: newRole });
-      }
-    } catch (err) {
-      console.warn("Lỗi switchRole:", err);
-      if (userProfile) {
-        setUserProfile({ ...userProfile, role: newRole });
-      }
-    }
+  const switchRole = async (_newRole: UserRole): Promise<void> => {
+    console.warn("Hành động bị chặn: Hệ thống không cho phép đổi vai trò sau khi đã thiết lập.");
+    throw new Error("Không được phép thay đổi vai trò sau khi đã kích hoạt tài khoản.");
   };
 
   useEffect(() => {
@@ -152,22 +134,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return unsubscribe;
   }, [fetchProfile]);
 
-  const login = async (identifier: string, pass: string): Promise<UserProfile> => {
+  const login = async (identifier: string, pass: string): Promise<UserProfile | null> => {
     let loginEmail = identifier.trim();
 
-    // Nếu người dùng không nhập email có dấu @ (nhập mã học sinh hoặc username)
+    // Nếu người dùng không nhập email có dấu @ (nhập mã học sinh hoặc tên đăng nhập username)
     if (!loginEmail.includes("@")) {
+      const cleanUsername = loginEmail.toLowerCase().replace(/[^a-z0-9._-]/g, "");
+      let resolvedEmail = `${cleanUsername}@lms.local`;
+
       try {
         const { collection, query, where, getDocs } = await import("firebase/firestore");
         const usersRef = collection(db, "users");
-        // Thử tìm theo username
+        
+        // 1. Thử tìm theo username
         let snap = await getDocs(query(usersRef, where("username", "==", loginEmail.toLowerCase())));
         if (snap.empty) {
-          // Thử tìm theo studentCode dạng chữ hoa
+          // 2. Thử tìm theo studentCode dạng chữ hoa
           snap = await getDocs(query(usersRef, where("studentCode", "==", loginEmail.toUpperCase())));
         }
         if (snap.empty) {
-          // Thử tìm theo studentCode nguyên bản
+          // 3. Thử tìm theo studentCode nguyên bản
           snap = await getDocs(query(usersRef, where("studentCode", "==", loginEmail)));
         }
 
@@ -177,23 +163,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             throw new Error("Tài khoản của bạn đã bị khóa quyền truy cập. Vui lòng liên hệ giáo viên để được hỗ trợ.");
           }
           if (uDoc.email) {
-            loginEmail = uDoc.email;
+            resolvedEmail = uDoc.email;
           }
         }
       } catch (lookupErr: any) {
         if (lookupErr?.message?.includes("đã bị khóa")) {
           throw lookupErr;
         }
-        console.warn("Tra cứu học sinh:", lookupErr);
+        console.warn("Tra cứu học sinh trước đăng nhập:", lookupErr);
       }
+
+      loginEmail = resolvedEmail;
     }
 
     const cred = await signInWithEmailAndPassword(auth, loginEmail, pass);
-    const profile = await fetchProfile(cred.user.uid, cred.user);
+    let profile = await fetchProfile(cred.user.uid, cred.user);
 
-    if (profile.isBlocked) {
+    if (profile?.isBlocked) {
       await signOut(auth);
       throw new Error("Tài khoản của bạn đã bị khóa quyền truy cập. Vui lòng liên hệ giáo viên để được hỗ trợ.");
+    }
+
+    if (!profile) {
+      // Document chưa tồn tại hoặc chưa chọn vai trò lần đầu:
+      // Không tự động gán role ngầm định để người dùng chọn vai trò lần đầu (/select-role)
+      setUserProfile(null);
     }
 
     return profile;
@@ -227,7 +221,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return newProfile;
   };
 
-  const loginWithGoogle = async (chosenRole: UserRole = "student"): Promise<UserProfile> => {
+  const loginWithGoogle = async (preferredRole?: UserRole): Promise<GoogleLoginResult> => {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
     const cred = await signInWithPopup(auth, provider);
@@ -239,40 +233,95 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (userDoc.exists()) {
         const data = userDoc.data() as Omit<UserProfile, "uid">;
-        const profile: UserProfile = {
-          uid: user.uid,
-          ...data,
-          classIds: Array.isArray(data.classIds) ? data.classIds : [],
-        };
-        setUserProfile(profile);
-        return profile;
-      } else {
+        // Nếu người dùng đã có role lưu trong hệ thống:
+        if (data.role) {
+          const profile: UserProfile = {
+            uid: user.uid,
+            ...data,
+            classIds: Array.isArray(data.classIds) ? data.classIds : [],
+          };
+          setUserProfile(profile);
+          return { profile, needsRoleSelection: false, user };
+        }
+      }
+
+      // Người dùng mới hoặc chưa lưu role:
+      if (preferredRole) {
+        // Nếu caller đã chỉ định rõ role (ví dụ ở trang Đăng ký):
         const newProfile: UserProfile = {
           uid: user.uid,
           name: user.displayName || user.email?.split("@")[0] || "Người dùng Google",
           email: user.email || "",
-          role: chosenRole,
+          role: preferredRole,
           classIds: [],
         };
-        await setDoc(userDocRef, {
-          ...newProfile,
-          createdAt: serverTimestamp(),
-        });
+        await setDoc(
+          userDocRef,
+          {
+            ...newProfile,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
         setUserProfile(newProfile);
-        return newProfile;
+        return { profile: newProfile, needsRoleSelection: false, user };
+      } else {
+        // Chưa chọn role -> cần hiện màn hình chọn role!
+        setUserProfile(null);
+        return { profile: null, needsRoleSelection: true, user };
       }
     } catch (err: any) {
       console.warn("Lỗi đọc/ghi Firestore users Google login:", err?.message);
-      const fallback: UserProfile = {
-        uid: user.uid,
-        name: user.displayName || "Người dùng Google",
-        email: user.email || "",
-        role: chosenRole,
-        classIds: [],
-      };
-      setUserProfile(fallback);
-      return fallback;
+      throw err;
     }
+  };
+
+  const selectUserRole = async (role: UserRole): Promise<UserProfile> => {
+    const user = auth.currentUser;
+    if (!user) {
+      throw new Error("Người dùng chưa đăng nhập tài khoản.");
+    }
+
+    const userDocRef = doc(db, "users", user.uid);
+    const userDoc = await getDoc(userDocRef);
+    const existingData = userDoc.exists() ? userDoc.data() : {};
+
+    // Nếu người dùng đã có role trước đó, KHÔNG cho phép đổi vai trò
+    if (existingData.role) {
+      const fixedProfile: UserProfile = {
+        uid: user.uid,
+        name: (existingData.name as string) || user.displayName || user.email?.split("@")[0] || "Người dùng",
+        email: user.email || (existingData.email as string) || "",
+        role: existingData.role as UserRole,
+        classIds: Array.isArray(existingData.classIds) ? existingData.classIds : [],
+      };
+      setUserProfile(fixedProfile);
+      return fixedProfile;
+    }
+
+    const profileData: UserProfile = {
+      uid: user.uid,
+      name: (existingData.name as string) || user.displayName || user.email?.split("@")[0] || "Người dùng",
+      email: user.email || (existingData.email as string) || "",
+      role,
+      classIds: Array.isArray(existingData.classIds) ? existingData.classIds : [],
+    };
+
+    await setDoc(
+      userDocRef,
+      {
+        ...existingData,
+        ...profileData,
+        role,
+        updatedAt: serverTimestamp(),
+        ...(userDoc.exists() ? {} : { createdAt: serverTimestamp() }),
+      },
+      { merge: true }
+    );
+
+    setUserProfile(profileData);
+    return profileData;
   };
 
   const resetPassword = async (email: string): Promise<void> => {
@@ -297,6 +346,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         register,
         loginWithGoogle,
+        selectUserRole,
         resetPassword,
         logout,
         refreshUserProfile,

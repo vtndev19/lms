@@ -12,6 +12,7 @@ import {
   getStudentDetail,
   updateStudentProfile,
   deleteStudentUser,
+  deleteAllStudents,
   toggleBlockStudent,
   resetStudentPassword,
   assignStudentsToClass,
@@ -41,6 +42,8 @@ import {
   Check,
   Copy,
   AlertCircle,
+  AlertTriangle,
+  ShieldAlert,
   School,
   Award,
   X,
@@ -84,6 +87,32 @@ export default function TeacherStudentsPage() {
   const [showResetPassModal, setShowResetPassModal] = useState(false);
   const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
   const [showAssignModal, setShowAssignModal] = useState(false);
+
+  // Modal Xóa toàn bộ / Xóa nhiều học sinh
+  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
+  const [deleteScope, setDeleteScope] = useState<"all" | "selected">("all");
+  const [deleteAllConfirmText, setDeleteAllConfirmText] = useState("");
+  const [deleteAllProgress, setDeleteAllProgress] = useState<{ current: number; total: number } | null>(null);
+  const [isDeletingAll, setIsDeletingAll] = useState(false);
+  const [deleteAllSuccessMsg, setDeleteAllSuccessMsg] = useState<string | null>(null);
+
+  // Modal Xóa Auth Users (Firebase Authentication)
+  const [showDeleteAuthModal, setShowDeleteAuthModal] = useState(false);
+  const [authServiceAccountStatus, setAuthServiceAccountStatus] = useState<{
+    exists: boolean;
+    path?: string;
+    projectId?: string;
+  } | null>(null);
+  const [uploadedServiceAccount, setUploadedServiceAccount] = useState<any>(null);
+  const [uploadedFileName, setUploadedFileName] = useState<string>("");
+  const [preserveSelf, setPreserveSelf] = useState<boolean>(true);
+  const [syncDeleteFirestore, setSyncDeleteFirestore] = useState<boolean>(true);
+  const [deleteAuthConfirmText, setDeleteAuthConfirmText] = useState<string>("");
+  const [isDeletingAuth, setIsDeletingAuth] = useState<boolean>(false);
+  const [deleteAuthResult, setDeleteAuthResult] = useState<{
+    success: boolean;
+    message: string;
+  } | null>(null);
 
   // Target student for Detail / Edit / Reset / Delete / Single Assign
   const [targetStudent, setTargetStudent] = useState<UserProfile | null>(null);
@@ -384,6 +413,130 @@ export default function TeacherStudentsPage() {
     }
   };
 
+  // Xóa toàn bộ học sinh / Xóa những học sinh đã chọn
+  const handleOpenDeleteAllModal = (scope: "all" | "selected") => {
+    setDeleteScope(scope);
+    setDeleteAllConfirmText("");
+    setDeleteAllProgress(null);
+    setIsDeletingAll(false);
+    setDeleteAllSuccessMsg(null);
+    setShowDeleteAllModal(true);
+  };
+
+  const handleConfirmDeleteAll = async () => {
+    const targetIds = deleteScope === "selected" ? selectedStudentIds : students.map((s) => s.uid);
+    if (targetIds.length === 0) return;
+
+    setIsDeletingAll(true);
+    setDeleteAllProgress({ current: 0, total: targetIds.length });
+
+    try {
+      const res = await deleteAllStudents(targetIds, (current, total) => {
+        setDeleteAllProgress({ current, total });
+      });
+
+      if (deleteScope === "selected") {
+        setStudents((prev) => prev.filter((s) => !targetIds.includes(s.uid)));
+        setSelectedStudentIds([]);
+      } else {
+        setStudents([]);
+        setSelectedStudentIds([]);
+      }
+
+      setDeleteAllSuccessMsg(`Đã xóa thành công ${res.deleted} học sinh khỏi hệ thống.`);
+      setTimeout(() => {
+        setShowDeleteAllModal(false);
+        setIsDeletingAll(false);
+        setDeleteAllProgress(null);
+        setDeleteAllSuccessMsg(null);
+      }, 1500);
+    } catch (err: any) {
+      alert("Lỗi trong quá trình xóa học sinh: " + (err?.message || ""));
+      setIsDeletingAll(false);
+    }
+  };
+
+  // Mở modal xóa toàn bộ người dùng trong Firebase Authentication
+  const handleOpenDeleteAuthModal = async () => {
+    setShowDeleteAuthModal(true);
+    setDeleteAuthConfirmText("");
+    setDeleteAuthResult(null);
+    setIsDeletingAuth(false);
+    try {
+      const res = await fetch("/api/admin/check-service-account");
+      const data = await res.json();
+      setAuthServiceAccountStatus(data);
+    } catch (e) {
+      setAuthServiceAccountStatus({ exists: false });
+    }
+  };
+
+  const handleServiceAccountFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadedFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const json = JSON.parse(event.target?.result as string);
+        if (json.project_id && json.private_key) {
+          setUploadedServiceAccount(json);
+        } else {
+          alert("Tệp JSON không hợp lệ. Vui lòng chọn tệp Private Key tải từ Firebase Console.");
+          setUploadedServiceAccount(null);
+          setUploadedFileName("");
+        }
+      } catch (err) {
+        alert("Không thể đọc tệp JSON. Vui lòng kiểm tra lại định dạng tệp.");
+        setUploadedServiceAccount(null);
+        setUploadedFileName("");
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleConfirmDeleteAuth = async () => {
+    setIsDeletingAuth(true);
+    setDeleteAuthResult(null);
+    try {
+      const { auth } = await import("../../lib/firebase");
+      const idToken = await auth.currentUser?.getIdToken();
+
+      const res = await fetch("/api/admin/delete-all-auth-users", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
+        body: JSON.stringify({
+          serviceAccountInput: uploadedServiceAccount || undefined,
+          preserveUid: preserveSelf ? userProfile?.uid : undefined,
+          deleteFirestoreUsers: syncDeleteFirestore,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || data.message || "Lỗi khi xóa người dùng khỏi Authentication.");
+      }
+
+      setDeleteAuthResult({
+        success: true,
+        message: data.message || `Đã xóa thành công ${data.deletedCount} người dùng khỏi Authentication.`,
+      });
+
+      // Tải lại dữ liệu sau khi xóa
+      await loadData();
+    } catch (err: any) {
+      setDeleteAuthResult({
+        success: false,
+        message: err?.message || "Đã xảy ra lỗi trong quá trình thực thi.",
+      });
+    } finally {
+      setIsDeletingAuth(false);
+    }
+  };
+
   // Manual Assign Modal (Bulk or Single)
   const handleOpenAssignModal = (singleStudent?: UserProfile) => {
     if (singleStudent) {
@@ -423,9 +576,11 @@ export default function TeacherStudentsPage() {
         finalClassId = created.id;
       }
 
-      const result = await assignStudentsToClass(selectedStudentIds, finalClassId);
+      const result = await assignStudentsToClass(selectedStudentIds, finalClassId, userProfile?.uid);
       setAssignSuccessMsg(
-        `Đã phân nhóm thành công ${result.count} học sinh vào lớp "${result.className}"!`
+        `Đã phân nhóm thành công ${result.addedCount} học sinh vào lớp "${result.className}"!${
+          result.skippedCount > 0 ? ` (Bỏ qua ${result.skippedCount} học sinh đã có sẵn trong lớp)` : ""
+        }`
       );
 
       // Reload dữ liệu
@@ -634,6 +789,27 @@ export default function TeacherStudentsPage() {
               </div>
 
               <button
+                type="button"
+                onClick={() => handleOpenDeleteAllModal("all")}
+                disabled={students.length === 0 || loading}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition shadow-2xs active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                title="Xóa toàn bộ tài khoản học sinh trong hệ thống"
+              >
+                <Trash2 className="w-4 h-4 text-rose-600" />
+                <span>Xóa toàn bộ user</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenDeleteAuthModal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-xl transition shadow-2xs active:scale-95"
+                title="Xóa toàn bộ người dùng trong Firebase Authentication"
+              >
+                <ShieldAlert className="w-4 h-4 text-amber-600" />
+                <span>Xóa Auth Users</span>
+              </button>
+
+              <button
                 onClick={loadData}
                 title="Làm mới dữ liệu"
                 className="p-2 text-slate-500 hover:text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl transition shadow-2xs"
@@ -769,6 +945,15 @@ export default function TeacherStudentsPage() {
                   >
                     <Layers className="w-3.5 h-3.5" />
                     Phân nhóm vào lớp
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDeleteAllModal("selected")}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-lg shadow-xs transition active:scale-95"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Xóa {selectedStudentIds.length} học sinh đã chọn
                   </button>
 
                   <button
@@ -1269,16 +1454,19 @@ export default function TeacherStudentsPage() {
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Lớp học
+                      Lớp hành chính (CSDL trường)
                     </label>
                     <input
                       type="text"
-                      placeholder="10A1 (tự tạo nếu chưa có)"
+                      placeholder="Ví dụ: 10A1, 10A2..."
                       list="class-list-suggest"
                       value={addForm.className}
                       onChange={(e) => setAddForm({ ...addForm, className: e.target.value })}
                       className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      Lưu vào CSDL chung để các thầy cô có thể thêm vào lớp môn học
+                    </p>
                     <datalist id="class-list-suggest">
                       {classes.map((c) => (
                         <option key={c.id} value={c.name} />
@@ -1374,10 +1562,10 @@ export default function TeacherStudentsPage() {
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-slate-900">
-                      Nhập danh sách học sinh từ File
+                      Nhập danh sách học sinh vào CSDL trường
                     </h3>
                     <p className="text-[11px] text-slate-500">
-                      Hỗ trợ file CSV (.csv) và Excel (.xlsx). Hệ thống tự tạo tài khoản và phân nhóm về từng lớp.
+                      Hỗ trợ file CSV (.csv) và Excel (.xlsx). Học sinh được lưu vào CSDL dùng chung theo lớp hành chính để các thầy cô thêm vào lớp học phần.
                     </p>
                   </div>
                 </div>
@@ -1438,19 +1626,23 @@ export default function TeacherStudentsPage() {
 
                 {/* Import Result */}
                 {importResult && (
-                  <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
+                  <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-3">
                     <div className="flex items-center gap-2 text-emerald-800 font-bold text-xs">
-                      <Check className="w-5 h-5 text-emerald-600" />
-                      Đã tạo và phân nhóm thành công {importResult.created} tài khoản học sinh!
+                      <Check className="w-5 h-5 text-emerald-600 shrink-0" />
+                      Đã lưu thành công {importResult.created} tài khoản học sinh vào CSDL dùng chung của trường!
                     </div>
-                    {importResult.classesCreated.length > 0 && (
-                      <p className="text-xs text-slate-600">
-                        Đã tự động tạo các lớp học mới:{" "}
-                        <span className="font-bold text-slate-800">
-                          {importResult.classesCreated.join(", ")}
-                        </span>
-                      </p>
-                    )}
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Danh sách học sinh đã được phân nhóm theo lớp hành chính trong CSDL dùng chung (không tự tạo lớp học phần). Mỗi thầy cô có thể vào giao diện Lớp học của mình để chọn danh sách học sinh theo lớp và thêm vào lớp học phần tương ứng.
+                    </p>
+                    <div className="pt-1">
+                      <Link
+                        to="/t/classes"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition"
+                      >
+                        <School className="w-3.5 h-3.5" />
+                        Đi tới Quản lý Lớp học để thêm học sinh vào lớp
+                      </Link>
+                    </div>
                     {importResult.errors.length > 0 && (
                       <div className="mt-2 text-xs text-amber-800 space-y-1">
                         <p className="font-bold">Cảnh báo một số dòng lỗi:</p>
@@ -1537,7 +1729,7 @@ export default function TeacherStudentsPage() {
                   >
                     {importLoading && <RefreshCw className="w-4 h-4 animate-spin" />}
                     {importLoading
-                      ? "Đang lưu tài khoản & phân nhóm..."
+                      ? "Đang lưu vào CSDL dùng chung..."
                       : `Xác nhận nhập ${importPreview.length} học sinh`}
                   </button>
                 )}
@@ -2010,6 +2202,297 @@ export default function TeacherStudentsPage() {
                   className="px-5 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-xs transition active:scale-95 disabled:opacity-50"
                 >
                   {actionLoadingId === targetStudent.uid ? "Đang xóa..." : "Xóa vĩnh viễn"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL 8: XÁC NHẬN XÓA TOÀN BỘ HOẶC NHIỀU HỌC SINH */}
+        {showDeleteAllModal && (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-200 text-center animate-in fade-in zoom-in-95 duration-150">
+              <div className="w-14 h-14 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center mx-auto mb-4 ring-8 ring-rose-50">
+                <Trash2 className="w-7 h-7" />
+              </div>
+
+              <h3 className="text-lg font-black text-slate-900">
+                {deleteScope === "all"
+                  ? `Xác nhận xóa toàn bộ ${students.length} học sinh?`
+                  : `Xác nhận xóa ${selectedStudentIds.length} học sinh đã chọn?`}
+              </h3>
+
+              <div className="my-3.5 p-3.5 bg-rose-50/80 rounded-2xl border border-rose-200 text-left">
+                <div className="flex items-start gap-2.5 text-xs text-rose-800 leading-relaxed font-medium">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-rose-900 mb-1">CẢNH BÁO NGUY HIỂM:</p>
+                    <ul className="list-disc list-inside space-y-1 text-[11px] text-rose-700">
+                      <li>Toàn bộ hồ sơ học sinh sẽ bị <strong>xóa vĩnh viễn</strong> khỏi CSDL dùng chung.</li>
+                      <li>Học sinh sẽ bị <strong>gỡ khỏi tất cả các lớp học bộ môn</strong>.</li>
+                      <li>Hành động này <strong>KHÔNG THỂ HOÀN TÁC</strong>.</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+
+              {!isDeletingAll && !deleteAllSuccessMsg && (
+                <div className="text-left mt-3 mb-4">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nhập chữ <span className="text-rose-600 underline font-black">XOA</span> vào ô bên dưới để xác nhận:
+                  </label>
+                  <input
+                    type="text"
+                    value={deleteAllConfirmText}
+                    onChange={(e) => setDeleteAllConfirmText(e.target.value)}
+                    placeholder="Nhập XOA để mở khóa"
+                    autoFocus
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-rose-500 font-mono tracking-widest text-center uppercase"
+                  />
+                </div>
+              )}
+
+              {/* Tiến trình khi đang xóa */}
+              {isDeletingAll && deleteAllProgress && (
+                <div className="my-4 text-left">
+                  <div className="flex justify-between text-xs font-bold text-slate-700 mb-1.5">
+                    <span>Đang xóa học sinh...</span>
+                    <span>
+                      {deleteAllProgress.current}/{deleteAllProgress.total} (
+                      {Math.round((deleteAllProgress.current / deleteAllProgress.total) * 100)}%)
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden border border-slate-200">
+                    <div
+                      className="bg-rose-600 h-2.5 rounded-full transition-all duration-150"
+                      style={{
+                        width: `${Math.round((deleteAllProgress.current / deleteAllProgress.total) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-2 text-center">
+                    Vui lòng không đóng trình duyệt trong khi hệ thống đang xử lý.
+                  </p>
+                </div>
+              )}
+
+              {deleteAllSuccessMsg && (
+                <div className="my-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-xl flex items-center justify-center gap-2 animate-in fade-in">
+                  <Check className="w-4 h-4 text-emerald-600" />
+                  <span>{deleteAllSuccessMsg}</span>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2.5 mt-5 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteAllModal(false)}
+                  disabled={isDeletingAll}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition disabled:opacity-50"
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteAll}
+                  disabled={
+                    isDeletingAll ||
+                    deleteAllConfirmText.trim().toUpperCase() !== "XOA" ||
+                    (deleteScope === "all" ? students.length === 0 : selectedStudentIds.length === 0)
+                  }
+                  className="px-5 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-md shadow-rose-200 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2"
+                >
+                  {isDeletingAll ? (
+                    <>
+                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Đang xóa...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>
+                        {deleteScope === "all"
+                          ? `Xác nhận xóa hết (${students.length})`
+                          : `Xác nhận xóa (${selectedStudentIds.length})`}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {/* MODAL 9: XÓA USER FIREBASE AUTHENTICATION */}
+        {showDeleteAuthModal && (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border border-slate-200 text-center animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+              <div className="w-14 h-14 bg-amber-100 text-amber-700 rounded-2xl flex items-center justify-center mx-auto mb-4 ring-8 ring-amber-50">
+                <ShieldAlert className="w-7 h-7 text-amber-600" />
+              </div>
+
+              <h3 className="text-lg font-black text-slate-900">
+                Xóa toàn bộ User trong Firebase Authentication
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Sử dụng Firebase Admin SDK để quét và xóa sạch tất cả tài khoản trong mục Authentication.
+              </p>
+
+              {/* Trạng thái Service Account */}
+              <div className="mt-4 p-3.5 rounded-2xl text-left text-xs border border-slate-200">
+                {authServiceAccountStatus?.exists || uploadedServiceAccount ? (
+                  <div className="flex items-start gap-2.5 text-emerald-800 bg-emerald-50/70 p-2.5 rounded-xl border border-emerald-200">
+                    <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold text-emerald-900">Đã sẵn sàng Service Account!</p>
+                      <p className="text-[11px] text-emerald-700 mt-0.5">
+                        {uploadedFileName
+                          ? `Đã tải lên tệp: ${uploadedFileName}`
+                          : `Đã phát hiện trên máy chủ: ${authServiceAccountStatus?.path}`}
+                        {authServiceAccountStatus?.projectId && ` (Project: ${authServiceAccountStatus.projectId})`}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3 bg-amber-50/70 p-3 rounded-xl border border-amber-200 text-amber-900">
+                    <div className="flex items-start gap-2 text-xs">
+                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold">Chưa tìm thấy tệp serviceAccountKey.json</p>
+                        <p className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
+                          Firebase Authentication yêu cầu quyền Admin để xóa người dùng. Bạn có thể chọn tệp JSON tải từ <strong>Firebase Console &gt; Project Settings &gt; Service Accounts</strong> để thực thi ngay:
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="border border-dashed border-amber-300 rounded-xl p-3 bg-white/60 text-center">
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition shadow-xs">
+                        <UploadCloud className="w-3.5 h-3.5" />
+                        <span>Chọn tệp serviceAccountKey.json</span>
+                        <input
+                          type="file"
+                          accept=".json,application/json"
+                          onChange={handleServiceAccountFileUpload}
+                          className="hidden"
+                        />
+                      </label>
+                      <p className="text-[10px] text-slate-400 mt-1.5">
+                        Hoặc đặt tệp vào thư mục <code>serviceAccountKey.json</code> trên máy tính của bạn.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Cảnh báo hành động */}
+              <div className="my-3 p-3 bg-rose-50 rounded-2xl border border-rose-200 text-left text-xs text-rose-800">
+                <p className="font-bold text-rose-900 mb-1 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                  CẢNH BÁO QUAN TRỌNG:
+                </p>
+                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-rose-700">
+                  <li>Tất cả tài khoản trong bảng Authentication sẽ bị xóa vĩnh viễn.</li>
+                  <li>Người dùng sẽ không thể đăng nhập bằng email hoặc Google cũ cho đến khi tạo lại.</li>
+                </ul>
+              </div>
+
+              {/* Tùy chọn giữ lại tài khoản hiện tại */}
+              <div className="space-y-2 text-left my-3 px-1">
+                <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-700 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={preserveSelf}
+                    onChange={(e) => setPreserveSelf(e.target.checked)}
+                    className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>
+                    Giữ lại tài khoản của tôi (không xóa <strong>{userProfile?.email || "tài khoản hiện tại"}</strong>)
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-700 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={syncDeleteFirestore}
+                    onChange={(e) => setSyncDeleteFirestore(e.target.checked)}
+                    className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>Đồng thời dọn sạch dữ liệu người dùng trong Firestore collection users</span>
+                </label>
+              </div>
+
+              {/* Nhập từ khóa xác nhận */}
+              {!isDeletingAuth && !deleteAuthResult && (
+                <div className="text-left mt-3 mb-4">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nhập chữ <span className="text-rose-600 underline font-black">XOA AUTH</span> vào ô bên dưới:
+                  </label>
+                  <input
+                    type="text"
+                    value={deleteAuthConfirmText}
+                    onChange={(e) => setDeleteAuthConfirmText(e.target.value)}
+                    placeholder="Nhập XOA AUTH để mở khóa"
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-rose-500 font-mono tracking-widest text-center uppercase"
+                  />
+                </div>
+              )}
+
+              {/* Trạng thái đang xóa */}
+              {isDeletingAuth && (
+                <div className="my-5 p-4 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-center gap-3 text-xs text-slate-700 font-bold">
+                  <div className="w-5 h-5 border-3 border-amber-600 border-t-transparent rounded-full animate-spin" />
+                  <span>Đang kết nối Firebase Admin và xóa toàn bộ người dùng...</span>
+                </div>
+              )}
+
+              {/* Kết quả thông báo */}
+              {deleteAuthResult && (
+                <div
+                  className={`my-4 p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2 ${
+                    deleteAuthResult.success
+                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      : "bg-rose-50 text-rose-800 border border-rose-200"
+                  }`}
+                >
+                  {deleteAuthResult.success ? (
+                    <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{deleteAuthResult.message}</span>
+                </div>
+              )}
+
+              {/* Nút hành động */}
+              <div className="flex justify-end gap-2.5 mt-5 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteAuthModal(false)}
+                  disabled={isDeletingAuth}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition disabled:opacity-50"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteAuth}
+                  disabled={
+                    isDeletingAuth ||
+                    deleteAuthConfirmText.trim().toUpperCase() !== "XOA AUTH" ||
+                    (!authServiceAccountStatus?.exists && !uploadedServiceAccount)
+                  }
+                  className="px-5 py-2 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white rounded-xl shadow-md shadow-amber-200 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2"
+                >
+                  {isDeletingAuth ? (
+                    <>
+                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Đang xóa...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Xác nhận xóa sạch Authentication</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>

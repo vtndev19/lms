@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth, getFirebaseErrorMessage } from "../../context/AuthContext";
 import type { UserRole } from "../../lib/types";
@@ -14,8 +14,17 @@ import {
 } from "lucide-react";
 
 export default function RegisterPage() {
-  const { register, loginWithGoogle } = useAuth();
+  const { currentUser, userProfile, loading: authLoading, register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (userProfile?.role) {
+      navigate(userProfile.role === "teacher" ? "/t" : "/s", { replace: true });
+    } else if (currentUser && !userProfile?.role) {
+      navigate("/select-role", { replace: true });
+    }
+  }, [currentUser, userProfile, authLoading, navigate]);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -49,8 +58,12 @@ export default function RegisterPage() {
     setError(null);
     setGoogleLoading(true);
     try {
-      const profile = await loginWithGoogle(role);
-      navigate(profile.role === "teacher" ? "/t" : "/s");
+      const result = await loginWithGoogle(role);
+      if (result.needsRoleSelection || !result.profile?.role) {
+        navigate("/select-role");
+      } else {
+        navigate(result.profile.role === "teacher" ? "/t" : "/s");
+      }
     } catch (err: any) {
       setError(getFirebaseErrorMessage(err));
     } finally {

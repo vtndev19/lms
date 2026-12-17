@@ -8,12 +8,12 @@ import {
   getAttemptById,
   getExamById,
   getQuestionsByExamId,
-  getAnswerKeysByExamId,
   saveAttempt,
+  submitExamAttemptSecurely,
 } from "../../lib/db";
-import { evaluateAttempt } from "../../lib/grading";
 import { shuffleWithSeed } from "../../lib/utils";
-import type { Attempt, Exam, Question, AnswerKey } from "../../lib/types";
+import { useAuth } from "../../context/AuthContext";
+import type { Attempt, Exam, Question } from "../../lib/types";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -23,16 +23,17 @@ import {
   Menu,
   X,
   CheckCircle2,
+  Clock,
 } from "lucide-react";
 
 export default function TakeExamPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { userProfile } = useAuth();
 
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [exam, setExam] = useState<Exam | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
-  const [answerKeys, setAnswerKeys] = useState<Record<string, AnswerKey>>({});
   const [loading, setLoading] = useState(true);
 
   // Trạng thái làm bài
@@ -42,6 +43,7 @@ export default function TakeExamPage() {
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showMobileNav, setShowMobileNav] = useState(false);
+  const [autoSubmitCountdown, setAutoSubmitCountdown] = useState<number | null>(null);
 
   // Ref cho auto-save debounce
   const saveTimeoutRef = useRef<any>(null);
@@ -49,6 +51,19 @@ export default function TakeExamPage() {
   useEffect(() => {
     if (id) loadData(id);
   }, [id]);
+
+  // Đếm ngược 3 giây tự động nộp bài khi hết giờ
+  useEffect(() => {
+    if (autoSubmitCountdown === null) return;
+    if (autoSubmitCountdown > 0) {
+      const timer = setTimeout(() => {
+        setAutoSubmitCountdown((prev) => (prev !== null ? prev - 1 : null));
+      }, 1000);
+      return () => clearTimeout(timer);
+    } else {
+      handleSubmit();
+    }
+  }, [autoSubmitCountdown]);
 
   async function loadData(attemptId: string) {
     setLoading(true);
@@ -66,17 +81,46 @@ export default function TakeExamPage() {
         return;
       }
 
+      // Kiểm tra xem bài làm đã quá hạn deadline chưa (chống gian lận đồng hồ máy tính / đóng tab tải lại)
+      if (att.deadline) {
+        let deadlineTime = 0;
+        if (typeof att.deadline === "string" || typeof att.deadline === "number") {
+          deadlineTime = new Date(att.deadline).getTime();
+        } else if (typeof att.deadline?.toMillis === "function") {
+          deadlineTime = att.deadline.toMillis();
+        } else if (typeof att.deadline?.toDate === "function") {
+          deadlineTime = att.deadline.toDate().getTime();
+        } else if (att.deadline instanceof Date) {
+          deadlineTime = att.deadline.getTime();
+        } else if (typeof att.deadline?.seconds === "number") {
+          deadlineTime = att.deadline.seconds * 1000;
+        }
+
+        if (deadlineTime > 0 && Date.now() >= deadlineTime) {
+          // Tự động nộp bài ngay lập tức vì đã quá hạn làm bài
+          try {
+            await submitExamAttemptSecurely(att.id, att.answers || {}, {
+              name: att.studentName || userProfile?.name || "Học sinh",
+              email: att.studentEmail || userProfile?.email || "",
+              studentCode: att.studentCode || userProfile?.studentCode || "",
+            });
+          } catch (e) {
+            console.error("Lỗi tự động nộp bài khi quá hạn deadline:", e);
+          }
+          navigate(`/s/attempts/${attemptId}/result`);
+          return;
+        }
+      }
+
       setAttempt(att);
       setAnswers(att.answers || {});
 
-      const [eDoc, qList, kList] = await Promise.all([
+      const [eDoc, qList] = await Promise.all([
         getExamById(att.examId),
         getQuestionsByExamId(att.examId),
-        getAnswerKeysByExamId(att.examId),
       ]);
 
       setExam(eDoc);
-      setAnswerKeys(kList);
 
       // Xử lý xáo trộn câu hỏi nếu đề thi có cấu hình
       let processedQuestions = [...qList];
@@ -143,35 +187,22 @@ export default function TakeExamPage() {
     setSubmitting(true);
 
     try {
-      // Đánh giá điểm số
-      const evalRes = evaluateAttempt(
-        questions,
-        answerKeys,
-        answers,
-        exam.showAnswers === "afterSubmit"
-      );
+      await submitExamAttemptSecurely(attempt.id, answers, {
+        name: attempt.studentName || userProfile?.name || "Học sinh",
+        email: attempt.studentEmail || userProfile?.email || "",
+        studentCode: attempt.studentCode || userProfile?.studentCode || "",
+      });
 
-      const updatedAttempt: Attempt = {
-        ...attempt,
-        status: "submitted",
-        submittedAt: new Date().toISOString(),
-        answers,
-        score: evalRes.score,
-        maxScore: evalRes.maxScore,
-        detail: evalRes.detail,
-      };
-
-      await saveAttempt(updatedAttempt);
       navigate(`/s/attempts/${attempt.id}/result`);
     } catch (err: any) {
-      alert("Lỗi nộp bài: " + err.message);
+      alert("Lỗi nộp bài: " + (err.message || "Vui lòng thử lại"));
       setSubmitting(false);
     }
   };
 
   const handleTimeExpire = () => {
-    alert("Thời gian làm bài đã kết thúc! Hệ thống sẽ tự động nộp bài của bạn.");
-    handleSubmit();
+    if (submitting || autoSubmitCountdown !== null) return;
+    setAutoSubmitCountdown(3);
   };
 
   if (loading) {
@@ -397,6 +428,34 @@ export default function TakeExamPage() {
                 >
                   {submitting ? "Đang chấm điểm..." : "Nộp bài ngay"}
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal đếm ngược tự động nộp bài khi hết giờ */}
+        {autoSubmitCountdown !== null && (
+          <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl text-center space-y-5 animate-in fade-in zoom-in-95 duration-200">
+              <div className="w-16 h-16 rounded-2xl bg-rose-100 text-rose-600 mx-auto flex items-center justify-center shadow-inner">
+                <Clock className="w-8 h-8 animate-pulse" />
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-xl font-black text-slate-900">Thời gian làm bài đã kết thúc!</h3>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Hệ thống đang tiến hành lưu kết quả và tự động nộp bài thi của bạn. Vui lòng không đóng trình duyệt.
+                </p>
+              </div>
+              <div className="py-2">
+                <span className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-rose-50 border-2 border-rose-400 text-rose-600 text-2xl font-black">
+                  {autoSubmitCountdown}
+                </span>
+              </div>
+              <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                <div
+                  className="bg-rose-600 h-full transition-all duration-1000"
+                  style={{ width: `${((3 - autoSubmitCountdown) / 3) * 100}%` }}
+                />
               </div>
             </div>
           </div>

@@ -14,6 +14,7 @@ import {
   arrayUnion,
   arrayRemove,
   serverTimestamp,
+  limit,
 } from "firebase/firestore";
 import { db, getFirebaseStorage, firebaseConfig } from "./firebase";
 import { formatDobToPassword, generateStudentUsername } from "./utils";
@@ -77,29 +78,10 @@ export async function getClasses(teacherId?: string): Promise<ClassRoom[]> {
       });
     }
 
-    // Tự động tính toán và đồng bộ sĩ số thực tế từ collection users
-    try {
-      const usersSnap = await getDocs(query(collection(db, "users"), where("role", "==", "student")));
-      const classCountMap: Record<string, number> = {};
-      usersSnap.docs.forEach((ud) => {
-        const cIds = ud.data()?.classIds;
-        if (Array.isArray(cIds)) {
-          cIds.forEach((cid: string) => {
-            classCountMap[cid] = (classCountMap[cid] || 0) + 1;
-          });
-        }
-      });
-
-      list.forEach((c) => {
-        const actualCount = classCountMap[c.id];
-        if (actualCount !== undefined && actualCount !== c.studentCount) {
-          c.studentCount = actualCount;
-          updateDoc(doc(db, "classes", c.id), { studentCount: actualCount }).catch(() => {});
-        }
-      });
-    } catch (countErr) {
-      console.warn("Lỗi tính sĩ số lớp:", countErr);
-    }
+    // Đảm bảo studentCount luôn là số hợp lệ
+    list.forEach((c) => {
+      c.studentCount = typeof c.studentCount === "number" ? c.studentCount : 0;
+    });
 
     // Sắp xếp theo ngày tạo mới nhất
     return list.sort((a, b) => {
@@ -313,9 +295,6 @@ export async function getStudentClasses(
       if (uSnap?.exists()) {
         const udata = uSnap.data();
         classIds = Array.isArray(udata?.classIds) ? udata.classIds : [];
-        if (!studentClassName && udata?.className) {
-          studentClassName = udata.className.trim().toLowerCase();
-        }
       }
     }
 
@@ -324,13 +303,9 @@ export async function getStudentClasses(
       getExams({ status: "published" }),
     ]);
 
-    const result = allClasses.filter((c) => {
-      if (classIds.includes(c.id)) return true;
-      if (studentClassName && c.name && c.name.trim().toLowerCase() === studentClassName) {
-        return true;
-      }
-      return false;
-    });
+    // Chỉ lấy các lớp học bộ môn mà học sinh thực sự tham gia theo classIds.
+    // Tuyệt đối không dùng tên lớp hành chính để đối chiếu với tên lớp bộ môn.
+    const result = allClasses.filter((c) => classIds.includes(c.id));
 
     // Tính toán số lượng bài tập khả dụng cho từng lớp
     result.forEach((cls) => {
@@ -410,78 +385,79 @@ export async function deleteClass(classId: string): Promise<void> {
  */
 export async function getClassStudents(classId: string): Promise<ClassStudent[]> {
   const list: ClassStudent[] = [];
-  const existingIds = new Set<string>();
+  const memberStudentIds = new Set<string>();
+  const subcollectionStudentMap = new Map<string, any>();
 
-  // Lấy thông tin tên lớp để đối chiếu
-  let targetClassName = "";
-  try {
-    const classDoc = await getDoc(doc(db, "classes", classId));
-    if (classDoc.exists()) {
-      targetClassName = (classDoc.data()?.name || "").trim().toLowerCase();
-    }
-  } catch {}
-
-  // 1. Thử đọc từ subcollection classes/{classId}/students nếu có quyền
+  // 1. Thử đọc từ subcollection classes/{classId}/students
   try {
     const snap = await getDocs(collection(db, "classes", classId, "students"));
     snap.docs.forEach((d) => {
       const data = d.data();
-      list.push({
-        studentId: d.id,
-        studentName: data.studentName || "Học sinh",
-        studentEmail: data.studentEmail || "",
-        studentCode: data.studentCode || "",
-        joinedAt: data.joinedAt || new Date().toISOString(),
-      });
-      existingIds.add(d.id);
+      subcollectionStudentMap.set(d.id, data);
+      // Chỉ tính học sinh chính thức (status == 'approved' hoặc bản ghi cũ chưa có field status)
+      // Loại trừ các học sinh đang ở trạng thái 'pending' hoặc 'rejected'
+      if (data.status === "approved" || (!data.status && data.joinedAt)) {
+        memberStudentIds.add(d.id);
+      }
     });
   } catch (subErr) {
-    // Subcollection có thể bị giới hạn bởi rules trên cloud, bỏ qua bình thường
+    // Subcollection có thể bị hạn chế, tiếp tục đối chiếu qua users
   }
 
-  // 2. Luôn đối chiếu và bổ sung từ collection users
+  // 2. Đọc collection users (học sinh) để tìm các học sinh có classId trong classIds
+  // Đồng thời chuẩn bị map dữ liệu hồ sơ học sinh mới nhất từ CSDL chung
+  const studentProfilesMap = new Map<string, UserProfile>();
   try {
-    const allUsersSnap = await getDocs(collection(db, "users"));
-    allUsersSnap.docs.forEach((ud) => {
-      const udata = ud.data();
+    const usersRef = collection(db, "users");
+    const q = query(usersRef, where("role", "==", "student"));
+    let usersSnap;
+    try {
+      usersSnap = await getDocs(q);
+    } catch {
+      usersSnap = await getDocs(usersRef);
+    }
+
+    usersSnap.docs.forEach((ud) => {
+      const udata = ud.data() as UserProfile;
       if (udata.role === "student") {
-        const inClassIds = Array.isArray(udata.classIds) && udata.classIds.includes(classId);
-        const nameMatches = targetClassName && udata.className && udata.className.trim().toLowerCase() === targetClassName;
+        const profile: UserProfile = { ...udata, uid: ud.id };
+        studentProfilesMap.set(ud.id, profile);
 
-        if (inClassIds || nameMatches) {
-          if (!existingIds.has(ud.id)) {
-            const studentItem: ClassStudent = {
-              studentId: ud.id,
-              studentName: udata.name || "Học sinh",
-              studentEmail: udata.email || "",
-              studentCode: udata.studentCode || "",
-              joinedAt: udata.createdAt?.toDate?.()?.toISOString?.() || (typeof udata.createdAt === "string" ? udata.createdAt : new Date().toISOString()),
-            };
-            list.push(studentItem);
-            existingIds.add(ud.id);
-
-            // Đồng bộ classId vào user nếu mới chỉ khớp theo className
-            if (!inClassIds) {
-              updateDoc(ud.ref, {
-                classIds: arrayUnion(classId),
-                updatedAt: new Date().toISOString(),
-              }).catch(() => {});
-            }
-
-            // Ghi dự phòng vào subcollection nếu Firestore cho phép
-            setDoc(doc(db, "classes", classId, "students", ud.id), studentItem, { merge: true }).catch(() => {});
+        // Kiểm tra quan hệ thành viên thực tế qua mảng classIds và không bị pending/rejected
+        const subData = subcollectionStudentMap.get(ud.id);
+        if (subData?.status !== "pending" && subData?.status !== "rejected") {
+          if (Array.isArray(udata.classIds) && udata.classIds.includes(classId)) {
+            memberStudentIds.add(ud.id);
           }
         }
       }
     });
-
-    // Luôn cập nhật studentCount chuẩn xác cho lớp
-    updateDoc(doc(db, "classes", classId), {
-      studentCount: list.length,
-    }).catch(() => {});
   } catch (userErr) {
-    console.warn("Đọc users collection:", userErr);
+    console.warn("Lỗi đọc users collection:", userErr);
   }
+
+  // 3. Hợp nhất dữ liệu học sinh: LUÔN LẤY DỮ LIỆU TỪ HỒ SƠ DÙNG CHUNG users/{uid}
+  memberStudentIds.forEach((sid) => {
+    const profile = studentProfilesMap.get(sid);
+    const subData = subcollectionStudentMap.get(sid) || {};
+
+    const studentItem: ClassStudent = {
+      studentId: sid,
+      // Ưu tiên dữ liệu hồ sơ chuẩn trong CSDL chung
+      studentName: profile?.name || subData.studentName || "Học sinh",
+      studentEmail: profile?.email || subData.studentEmail || "",
+      studentCode: profile?.studentCode || subData.studentCode || "",
+      // Lớp hành chính gốc cố định từ CSDL chung của học sinh (ví dụ: 10A1)
+      className: profile?.className || subData.className || "",
+      joinedAt: subData.joinedAt || profile?.createdAt || new Date().toISOString(),
+    };
+    list.push(studentItem);
+  });
+
+  // Luôn cập nhật studentCount chuẩn xác cho lớp học
+  updateDoc(doc(db, "classes", classId), {
+    studentCount: list.length,
+  }).catch(() => {});
 
   list.sort((a, b) => (a.studentName || "").localeCompare(b.studentName || "", "vi"));
   return list;
@@ -498,17 +474,28 @@ export async function addStudentToClass(
     studentName: string;
     studentEmail?: string;
     studentCode?: string;
+    className?: string;
     dob?: string;
   },
   teacherId?: string
 ): Promise<ClassStudent> {
   const cls = await getClassById(classId);
-  const targetClassName = cls?.name || "";
+  if (!cls) throw new Error("Không tìm thấy lớp học bộ môn.");
+
+  // Xác thực quyền của giáo viên đối với lớp học bộ môn
+  if (teacherId) {
+    const isOwner = cls.teacherId === teacherId;
+    const isAssigned = Array.isArray(cls.teacherIds) && cls.teacherIds.includes(teacherId);
+    if (!isOwner && !isAssigned) {
+      throw new Error("Bạn không có quyền quản lý hoặc thêm học sinh vào lớp học bộ môn này.");
+    }
+  }
 
   let finalStudentId = studentData.studentId?.trim();
   let resolvedName = studentData.studentName.trim();
   let resolvedEmail = studentData.studentEmail?.trim().toLowerCase() || "";
   let resolvedCode = studentData.studentCode?.trim() || "";
+  let resolvedAdminClass = studentData.className?.trim() || "";
 
   // 1. Nếu chưa có studentId, thử tìm user đã tồn tại theo email hoặc mã học sinh
   if (!finalStudentId) {
@@ -522,6 +509,7 @@ export async function addStudentToClass(
           const udata = uDoc.data();
           if (!resolvedName) resolvedName = udata.name || "";
           if (!resolvedCode) resolvedCode = udata.studentCode || "";
+          if (!resolvedAdminClass) resolvedAdminClass = udata.className || "";
         }
       }
       if (!finalStudentId && resolvedCode) {
@@ -533,6 +521,7 @@ export async function addStudentToClass(
           const udata = uDoc.data();
           if (!resolvedName) resolvedName = udata.name || "";
           if (!resolvedEmail) resolvedEmail = udata.email || "";
+          if (!resolvedAdminClass) resolvedAdminClass = udata.className || "";
         }
       }
     } catch (findErr) {
@@ -540,25 +529,30 @@ export async function addStudentToClass(
     }
   }
 
-  // 2. Nếu đã có tài khoản trên hệ thống, cập nhật classIds cho user
+  // 2. Nếu đã có tài khoản trên hệ thống, cập nhật quan hệ lớp (classIds) cho user
+  // TUYỆT ĐỐI KHÔNG GHI ĐÈ / SỬ DỤNG TRƯỜNG className ĐỂ LƯU TÊN LỚP BỘ MÔN
   if (finalStudentId) {
     try {
       const userRef = doc(db, "users", finalStudentId);
       const userDocSnap = await getDoc(userRef).catch(() => null);
-      const existingClassName = userDocSnap?.data()?.className;
-      const userUpdate: any = {
+      if (userDocSnap?.exists()) {
+        const udata = userDocSnap.data();
+        if (!resolvedAdminClass && udata?.className) {
+          resolvedAdminClass = udata.className;
+        }
+        if (!resolvedName && udata?.name) resolvedName = udata.name;
+        if (!resolvedCode && udata?.studentCode) resolvedCode = udata.studentCode;
+        if (!resolvedEmail && udata?.email) resolvedEmail = udata.email;
+      }
+      await updateDoc(userRef, {
         classIds: arrayUnion(classId),
         updatedAt: new Date().toISOString(),
-      };
-      if (!existingClassName && targetClassName) {
-        userUpdate.className = targetClassName;
-      }
-      await updateDoc(userRef, userUpdate);
+      });
     } catch (uErr) {
       console.warn("Cập nhật classIds trong users:", uErr);
     }
   } else {
-    // 3. Nếu chưa có tài khoản, tự động tạo tài khoản học sinh mới hoàn chỉnh trong hệ thống!
+    // 3. Nếu chưa có tài khoản, tự động tạo tài khoản học sinh mới trong hệ thống
     try {
       const newProfile = await createStudentUser(
         {
@@ -567,30 +561,32 @@ export async function addStudentToClass(
           email: resolvedEmail,
           dob: studentData.dob,
           classId: classId,
-          className: targetClassName,
+          className: resolvedAdminClass, // Lớp hành chính cố định của học sinh (nếu có)
         },
-        teacherId || cls?.teacherId
+        teacherId || cls.teacherId
       );
       finalStudentId = newProfile.uid;
       resolvedName = newProfile.name;
       resolvedEmail = newProfile.email;
       resolvedCode = newProfile.studentCode || "";
+      resolvedAdminClass = newProfile.className || "";
     } catch (createErr) {
       console.warn("Tự động tạo học sinh mới:", createErr);
       finalStudentId = `stu-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     }
   }
 
-  // 4. Chuẩn bị studentRecord
+  // 4. Chuẩn bị studentRecord thành viên của lớp học bộ môn
   const studentRecord: ClassStudent = {
     studentId: finalStudentId,
     studentName: resolvedName || "Học sinh",
     studentEmail: resolvedEmail,
     studentCode: resolvedCode,
+    className: resolvedAdminClass,
     joinedAt: new Date().toISOString(),
   };
 
-  // 5. Thử ghi vào subcollection classes/{classId}/students nhưng bắt lỗi an toàn (Firestore rules)
+  // 5. Thử ghi vào subcollection classes/{classId}/students
   try {
     const studentRef = doc(db, "classes", classId, "students", finalStudentId);
     await setDoc(studentRef, studentRecord, { merge: true });
@@ -645,13 +641,30 @@ export async function updateStudentInClass(
 }
 
 /**
- * Xóa một học sinh khỏi lớp học
+ * Xóa một học sinh khỏi lớp học bộ môn:
+ * - Chỉ xóa quan hệ thành viên khỏi lớp học bộ môn này (xóa classId và subcollection document)
+ * - Tuyệt đối không xóa hồ sơ học sinh khỏi CSDL dùng chung (users/{studentId})
+ * - Không ảnh hưởng đến các lớp học bộ môn khác mà học sinh đang tham gia
+ * - Không thay đổi lớp hành chính của học sinh
  */
 export async function removeStudentFromClass(
   classId: string,
-  studentId: string
+  studentId: string,
+  teacherId?: string
 ): Promise<void> {
-  // 1. Xóa classId khỏi user
+  const cls = await getClassById(classId);
+  if (!cls) throw new Error("Không tìm thấy lớp học bộ môn.");
+
+  // Xác thực quyền của giáo viên
+  if (teacherId) {
+    const isOwner = cls.teacherId === teacherId;
+    const isAssigned = Array.isArray(cls.teacherIds) && cls.teacherIds.includes(teacherId);
+    if (!isOwner && !isAssigned) {
+      throw new Error("Bạn không có quyền xóa học sinh khỏi lớp học bộ môn này.");
+    }
+  }
+
+  // 1. Xóa classId khỏi danh sách lớp tham gia của học sinh
   try {
     await updateDoc(doc(db, "users", studentId), {
       classIds: arrayRemove(classId),
@@ -661,7 +674,7 @@ export async function removeStudentFromClass(
     console.warn("Xóa classId khỏi users:", userErr);
   }
 
-  // 2. Thử xóa khỏi subcollection
+  // 2. Xóa khỏi subcollection của lớp
   try {
     const studentRef = doc(db, "classes", classId, "students", studentId);
     await deleteDoc(studentRef);
@@ -669,7 +682,7 @@ export async function removeStudentFromClass(
     console.warn("Xóa khỏi subcollection:", subErr);
   }
 
-  // 3. Cập nhật sĩ số lớp
+  // 3. Cập nhật lại sĩ số lớp chuẩn xác
   try {
     const freshStudents = await getClassStudents(classId);
     await updateDoc(doc(db, "classes", classId), {
@@ -684,15 +697,47 @@ export async function removeStudentFromClass(
 
 /**
  * Tìm kiếm học sinh đã đăng ký trên hệ thống để thêm vào lớp
+ * Tối ưu hóa: Sử dụng truy vấn có giới hạn limit(20), chống quét cạn toàn bộ collection users
  */
-export async function searchRegisteredStudents(queryStr: string): Promise<UserProfile[]> {
-  const qLower = queryStr.trim().toLowerCase();
+export async function searchRegisteredStudents(queryStr: string, maxResults: number = 20): Promise<UserProfile[]> {
+  const qClean = queryStr.trim();
+  const qLower = qClean.toLowerCase();
   if (!qLower) return [];
+
   try {
-    const snap = await getDocs(collection(db, "users"));
+    // 1. Thử truy vấn chính xác theo mã học sinh (chỉ tốn tối đa 1 read request)
+    const codeQuery = query(
+      collection(db, "users"),
+      where("role", "==", "student"),
+      where("studentCode", "==", qClean.toUpperCase()),
+      limit(maxResults)
+    );
+    const codeSnap = await getDocs(codeQuery);
+    if (!codeSnap.empty) {
+      return codeSnap.docs.map((d) => ({ uid: d.id, ...d.data() } as UserProfile));
+    }
+
+    // 2. Thử truy vấn chính xác theo username
+    const usernameQuery = query(
+      collection(db, "users"),
+      where("role", "==", "student"),
+      where("username", "==", qLower),
+      limit(maxResults)
+    );
+    const usernameSnap = await getDocs(usernameQuery);
+    if (!usernameSnap.empty) {
+      return usernameSnap.docs.map((d) => ({ uid: d.id, ...d.data() } as UserProfile));
+    }
+
+    // 3. Fallback: Truy vấn học sinh kèm limit tối đa 50 tài liệu và lọc client, trả về tối đa maxResults
+    const q = query(
+      collection(db, "users"),
+      where("role", "==", "student"),
+      limit(50)
+    );
+    const snap = await getDocs(q);
     const list = snap.docs
       .map((d) => ({ uid: d.id, ...d.data() } as UserProfile))
-      .filter((u) => u.role === "student" || u.role !== "teacher")
       .filter(
         (u) =>
           (u.email && u.email.toLowerCase().includes(qLower)) ||
@@ -700,7 +745,7 @@ export async function searchRegisteredStudents(queryStr: string): Promise<UserPr
           (u.studentCode && u.studentCode.toLowerCase().includes(qLower)) ||
           (u.username && u.username.toLowerCase().includes(qLower))
       );
-    return list.slice(0, 15);
+    return list.slice(0, maxResults);
   } catch (err) {
     console.error("Lỗi tìm kiếm học sinh:", err);
     return [];
@@ -802,32 +847,9 @@ export async function createStudentUser(
     uid = authUid || `stu_${finalUsername}_${Date.now()}`;
   }
 
-  // Tự động tìm hoặc tạo lớp học nếu có className
-  let targetClassId = studentData.classId;
-  let targetClassName = studentData.className?.trim();
-
-  if (!targetClassId && targetClassName && teacherId) {
-    try {
-      const classes = await getClasses(teacherId);
-      const foundClass = classes.find((c) => c.name.toLowerCase() === targetClassName!.toLowerCase());
-      if (foundClass) {
-        targetClassId = foundClass.id;
-        targetClassName = foundClass.name;
-      } else {
-        const newClass = await createClass(
-          targetClassName,
-          teacherId,
-          `Lớp học phân nhóm tự động từ danh sách học sinh`
-        );
-        targetClassId = newClass.id;
-      }
-    } catch (cErr) {
-      console.warn("Lỗi tìm/tạo lớp học:", cErr);
-    }
-  } else if (targetClassId && !targetClassName) {
-    const cls = await getClassById(targetClassId);
-    if (cls) targetClassName = cls.name;
-  }
+  // Lớp hành chính cố định của học sinh trong CSDL chung (ví dụ: 10A1, 10A2)
+  const administrativeClassName = studentData.className?.trim() || "";
+  const targetClassId = studentData.classId;
 
   const classIds = Array.from(
     new Set([...prevClassIds, ...(targetClassId ? [targetClassId] : [])])
@@ -845,7 +867,7 @@ export async function createStudentUser(
     isBlocked: false,
     gender: studentData.gender?.trim() || "",
     phone: studentData.phone?.trim() || "",
-    className: targetClassName || "",
+    className: administrativeClassName,
     classIds,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -867,10 +889,11 @@ export async function createStudentUser(
 }
 
 /**
- * Nhập danh sách học sinh từ file CSV hoặc Excel:
- * - Tự động tạo username và password theo ngày sinh
- * - Tự động tạo lớp và phân nhóm học sinh về từng lớp tương ứng
- * - Lưu người dùng vào Firestore và tạo tài khoản
+ * Nhập danh sách học sinh từ file CSV hoặc Excel vào CSDL dùng chung của toàn trường:
+ * - Tự động tạo tài khoản, username và mật khẩu khởi tạo theo ngày sinh
+ * - Lưu lớp sinh hoạt hành chính (className: ví dụ 10A1, 10A2, 11B1...) vào hồ sơ học sinh
+ * - KHÔNG tự động tách hoặc tạo lớp học phần; toàn bộ học sinh trở thành CSDL dùng chung
+ * - Mỗi thầy cô sẽ nhìn thấy danh sách toàn bộ học sinh theo các lớp để thêm vào lớp học phần của mình
  */
 export async function importStudentsFromCsvOrExcel(
   items: StudentImportItem[],
@@ -896,41 +919,51 @@ export async function importStudentsFromCsvOrExcel(
 
   if (!items || items.length === 0) return result;
 
-  // Lấy các lớp hiện có của giáo viên
-  const existingClasses = await getClasses(teacherId);
-  const classMap = new Map<string, string>();
-  for (const c of existingClasses) {
-    classMap.set(c.name.trim().toLowerCase(), c.id);
-  }
+  // 1. Thử gọi API tạo tài khoản hàng loạt bằng Admin SDK phía Serverless / Backend
+  try {
+    const { auth } = await import("./firebase");
+    const idToken = await auth.currentUser?.getIdToken();
 
-  // Thu thập danh sách lớp học cần phân nhóm
-  const requiredClasses = new Set<string>();
-  for (const item of items) {
-    if (item.className?.trim()) {
-      requiredClasses.add(item.className.trim());
-    }
-  }
+    const res = await fetch("/api/admin/create-student-accounts", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify({
+        students: items,
+        teacherId,
+      }),
+    });
 
-  // Tự động tạo các lớp học chưa có trên hệ thống
-  for (const cName of requiredClasses) {
-    const key = cName.toLowerCase();
-    if (!classMap.has(key)) {
-      try {
-        const newClass = await createClass(
-          cName,
-          teacherId,
-          `Lớp học phân nhóm tự động từ file nhập học sinh`
-        );
-        classMap.set(key, newClass.id);
-        result.classesCreated.push(cName);
-      } catch (err: any) {
-        result.errors.push(`Không thể tạo lớp ${cName}: ${err?.message}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success) {
+        return {
+          total: data.total || items.length,
+          created: data.created || 0,
+          updated: data.updated || 0,
+          classCount: data.classCount || 0,
+          classesCreated: data.classesCreated || [],
+          errors: data.errors || [],
+          students: (data.students || []) as UserProfile[],
+        };
       }
     }
+  } catch (apiErr) {
+    console.warn("API tạo tài khoản Admin SDK không khả dụng, sử dụng fallback client:", apiErr);
   }
-  result.classCount = classMap.size;
 
-  // Duyệt và tạo người dùng cho từng học sinh
+  // 2. Fallback client: Thu thập danh sách các lớp sinh hoạt hành chính từ file nhập để thống kê
+  const distinctClassNames = new Set<string>();
+  for (const item of items) {
+    if (item.className?.trim()) {
+      distinctClassNames.add(item.className.trim());
+    }
+  }
+  result.classCount = distinctClassNames.size;
+
+  // Duyệt và lưu từng học sinh vào CSDL người dùng dùng chung của trường
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     try {
@@ -939,16 +972,13 @@ export async function importStudentsFromCsvOrExcel(
         continue;
       }
 
-      const classNameKey = item.className?.trim().toLowerCase();
-      const resolvedClassId = classNameKey ? classMap.get(classNameKey) : undefined;
-
       const profile = await createStudentUser(
         {
           name: item.name,
           studentCode: item.studentCode,
           dob: item.dob,
-          className: item.className,
-          classId: resolvedClassId,
+          className: item.className?.trim() || "",
+          classId: undefined, // Không tự động gán vào bất kỳ lớp học phần nào
           password: item.password,
           email: item.email,
           gender: item.gender,
@@ -1159,19 +1189,20 @@ export async function updateStudentProfile(
     classIds = classIds.filter((cid) => cid !== oldClassId);
   }
 
-  let finalClassName = updates.className || prev.className;
+  // Lớp hành chính cố định của học sinh được bảo toàn, chỉ đổi khi updates.className được truyền cụ thể
+  let finalClassName = updates.className !== undefined ? updates.className : (prev.className || "");
   if (newClassId && newClassId !== oldClassId) {
     if (!classIds.includes(newClassId)) {
       classIds.push(newClassId);
     }
     const cls = await getClassById(newClassId);
     if (cls) {
-      finalClassName = cls.name;
       await addStudentToClass(newClassId, {
         studentId,
         studentName: updates.name || prev.name,
         studentCode: updates.studentCode || prev.studentCode,
         studentEmail: updates.email || prev.email,
+        className: finalClassName,
       }).catch(() => {});
     }
   }
@@ -1201,49 +1232,141 @@ export async function deleteStudentUser(studentId: string): Promise<void> {
 }
 
 /**
- * Phân nhóm thủ công danh sách học sinh về một lớp học cụ thể:
- * - Thêm học sinh vào subcollection classes/{classId}/students
- * - Cập nhật thông tin lớp (className, classIds) trong users/{studentId}
- * - Cập nhật sĩ số lớp học
+ * Xóa toàn bộ học sinh hoặc danh sách học sinh được chỉ định:
+ * - Gỡ học sinh khỏi tất cả các lớp học bộ môn đang tham gia
+ * - Xóa hồ sơ học sinh khỏi collection users
+ * - Hỗ trợ callback onProgress để hiển thị tiến trình trên giao diện
+ */
+export async function deleteAllStudents(
+  studentIds?: string[],
+  onProgress?: (current: number, total: number) => void
+): Promise<{ deleted: number; errors: string[] }> {
+  let idsToDelete = studentIds;
+  if (!idsToDelete || idsToDelete.length === 0) {
+    const allStudents = await getAllStudents();
+    idsToDelete = allStudents.map((s) => s.uid);
+  }
+
+  const result = { deleted: 0, errors: [] as string[] };
+  const total = idsToDelete.length;
+
+  for (let i = 0; i < total; i++) {
+    const sid = idsToDelete[i];
+    try {
+      await deleteStudentUser(sid);
+      result.deleted++;
+    } catch (err: any) {
+      result.errors.push(`Lỗi khi xóa học sinh ${sid}: ${err?.message}`);
+    }
+    if (onProgress) {
+      onProgress(i + 1, total);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Phân nhóm học sinh vào lớp học bộ môn:
+ * - Kiểm tra quyền phụ trách của giáo viên
+ * - Bỏ qua các học sinh đã là thành viên trong lớp (chống trùng lặp)
+ * - Thêm thành viên mới vào subcollection classes/{classId}/students
+ * - Thêm classId vào users/{studentId}.classIds
+ * - TUYỆT ĐỐI BẢO TOÀN TRƯỜNG className (lớp hành chính dùng chung của học sinh)
+ * - Cập nhật chính xác sĩ số lớp học
  */
 export async function assignStudentsToClass(
   studentIds: string[],
-  classId: string
-): Promise<{ count: number; className: string }> {
+  classId: string,
+  teacherId?: string
+): Promise<{
+  count: number;
+  addedCount: number;
+  skippedCount: number;
+  className: string;
+  totalEnrolled: number;
+}> {
   const cls = await getClassById(classId);
-  if (!cls) throw new Error("Không tìm thấy lớp học.");
+  if (!cls) throw new Error("Không tìm thấy lớp học bộ môn.");
 
-  let assignedCount = 0;
+  // Xác thực quyền của giáo viên đối với lớp học bộ môn
+  if (teacherId) {
+    const isOwner = cls.teacherId === teacherId;
+    const isAssigned = Array.isArray(cls.teacherIds) && cls.teacherIds.includes(teacherId);
+    if (!isOwner && !isAssigned) {
+      throw new Error("Bạn không có quyền quản lý lớp học bộ môn này.");
+    }
+  }
+
+  // Lấy danh sách thành viên hiện tại của lớp để lọc trùng
+  const existingMembers = await getClassStudents(classId);
+  const existingSet = new Set(existingMembers.map((s) => s.studentId));
+
+  let addedCount = 0;
+  let skippedCount = 0;
+
   for (const stuId of studentIds) {
+    if (!stuId) continue;
+
+    // Bỏ qua nếu học sinh đã là thành viên của lớp bộ môn
+    if (existingSet.has(stuId)) {
+      skippedCount++;
+      continue;
+    }
+
     try {
       const userRef = doc(db, "users", stuId);
       const userDoc = await getDoc(userRef);
       if (userDoc.exists()) {
         const udata = userDoc.data() as UserProfile;
-        await addStudentToClass(classId, {
+
+        // Cập nhật quan hệ thành viên trong users/{stuId}
+        // GIỮ NGUYÊN HOÀN TOÀN TRƯỜNG className (lớp hành chính của học sinh)
+        await updateDoc(userRef, {
+          classIds: arrayUnion(classId),
+          updatedAt: new Date().toISOString(),
+        });
+
+        // Ghi nhận bản ghi thành viên vào subcollection classes/{classId}/students/{stuId}
+        const memberRecord: ClassStudent = {
           studentId: stuId,
           studentName: udata.name || "Học sinh",
           studentEmail: udata.email || "",
           studentCode: udata.studentCode || "",
-        });
-        // Thêm classId vào danh sách lớp của học sinh; giữ nguyên lớp sinh hoạt nếu đã có
-        const updatePayload: Record<string, any> = {
-          classIds: arrayUnion(classId),
-          updatedAt: new Date().toISOString(),
+          className: udata.className || "", // Lớp hành chính gốc cố định từ CSDL chung
+          joinedAt: new Date().toISOString(),
         };
-        if (!udata.className) {
-          updatePayload.className = cls.name;
+
+        try {
+          await setDoc(doc(db, "classes", classId, "students", stuId), memberRecord, { merge: true });
+        } catch (subErr) {
+          console.warn("Lỗi ghi subcollection classes/students:", subErr);
         }
 
-        await updateDoc(userRef, updatePayload);
-        assignedCount++;
+        existingSet.add(stuId);
+        addedCount++;
       }
     } catch (e) {
       console.warn("Lỗi phân nhóm học sinh:", stuId, e);
     }
   }
 
-  return { count: assignedCount, className: cls.name };
+  // Cập nhật lại chính xác sĩ số lớp
+  try {
+    await updateDoc(doc(db, "classes", classId), {
+      studentCount: existingSet.size,
+    });
+  } catch (err) {
+    console.warn("Lỗi cập nhật sĩ số lớp:", err);
+  }
+
+  return {
+    count: addedCount,
+    addedCount,
+    skippedCount,
+    className: cls.name,
+    totalEnrolled: existingSet.size,
+  };
 }
 
 /**
@@ -1265,16 +1388,29 @@ export async function getClassExamProgress(
   };
 }> {
   try {
-    const [students, attempts] = await Promise.all([
+    const [students, pendingStudents, attempts] = await Promise.all([
       getClassStudents(classId),
+      getPendingClassRequests(classId).catch(() => []),
       getAttemptsByExamId(examId),
     ]);
 
+    // Hợp nhất danh sách học sinh: gồm học sinh chính thức và học sinh đã gửi yêu cầu vào lớp
+    const allRosterStudents: ClassStudent[] = [...students];
+    const existingIds = new Set(students.map((s) => s.studentId));
+    pendingStudents.forEach((p) => {
+      if (!existingIds.has(p.studentId)) {
+        allRosterStudents.push(p);
+        existingIds.add(p.studentId);
+      }
+    });
+
     const studentMap = new Map<string, ClassStudentSubmission>();
+    const emailToStudentMap = new Map<string, ClassStudentSubmission>();
+    const codeToStudentMap = new Map<string, ClassStudentSubmission>();
 
     // Khởi tạo danh sách tất cả học sinh trong lớp với trạng thái chưa làm bài
-    students.forEach((st) => {
-      studentMap.set(st.studentId, {
+    allRosterStudents.forEach((st) => {
+      const item: ClassStudentSubmission = {
         student: st,
         status: "not_started",
         attempt: undefined,
@@ -1282,29 +1418,80 @@ export async function getClassExamProgress(
         maxScore: null,
         submittedAt: null,
         attemptCount: 0,
-      });
+      };
+      studentMap.set(st.studentId, item);
+      if (st.studentEmail) {
+        emailToStudentMap.set(st.studentEmail.toLowerCase().trim(), item);
+      }
+      if (st.studentCode) {
+        codeToStudentMap.set(st.studentCode.toUpperCase().trim(), item);
+      }
     });
 
     // Lọc các lượt làm bài liên quan đến lớp hoặc học sinh trong lớp
-    attempts.forEach((att) => {
+    for (const att of attempts) {
       let item = studentMap.get(att.studentId);
+
+      // Thử tìm theo email nếu att.studentId không khớp trực tiếp (ví dụ tài khoản Google vs tạo thủ công)
+      if (!item && att.studentEmail) {
+        item = emailToStudentMap.get(att.studentEmail.toLowerCase().trim());
+      }
+
+      // Thử tìm theo mã học sinh
+      if (!item && att.studentCode) {
+        item = codeToStudentMap.get(att.studentCode.toUpperCase().trim());
+      }
+
+      // Nếu vẫn chưa khớp, thử tra cứu hồ sơ người dùng trong Firestore để đối chiếu email/mã
+      if (!item && att.studentId) {
+        try {
+          const uDoc = await getDoc(doc(db, "users", att.studentId));
+          if (uDoc.exists()) {
+            const uData = uDoc.data();
+            if (uData.email) {
+              item = emailToStudentMap.get(String(uData.email).toLowerCase().trim());
+            }
+            if (!item && uData.studentCode) {
+              item = codeToStudentMap.get(String(uData.studentCode).toUpperCase().trim());
+            }
+          }
+        } catch {}
+      }
+
       if (!item) {
-        // Nếu học sinh từng làm bài theo classId này nhưng chưa có trong danh sách
-        if (att.classId === classId) {
+        // Nếu học sinh từng làm bài theo classId này hoặc đề thi này mà chưa có trong danh sách
+        if (att.classId === classId || !att.classId) {
           item = {
             student: {
               studentId: att.studentId,
               studentName: att.studentName || "Học sinh",
-              studentEmail: "",
-              studentCode: "",
+              studentEmail: att.studentEmail || "",
+              studentCode: att.studentCode || "",
             },
             status: "not_started",
             attemptCount: 0,
           };
           studentMap.set(att.studentId, item);
+          if (att.studentEmail) {
+            emailToStudentMap.set(att.studentEmail.toLowerCase().trim(), item);
+          }
+          if (att.studentCode) {
+            codeToStudentMap.set(att.studentCode.toUpperCase().trim(), item);
+          }
         } else {
-          return;
+          continue;
         }
+      }
+
+      // Cập nhật thông tin chi tiết của học sinh nếu item trước đó còn thiếu
+      if (att.studentName && (!item.student.studentName || item.student.studentName === "Học sinh")) {
+        item.student.studentName = att.studentName;
+      }
+      if (att.studentEmail && !item.student.studentEmail) {
+        item.student.studentEmail = att.studentEmail;
+      }
+      if (att.studentCode && !item.student.studentCode) {
+        item.student.studentCode = att.studentCode;
       }
 
       item.attemptCount = (item.attemptCount || 0) + 1;
@@ -1321,7 +1508,7 @@ export async function getClassExamProgress(
         item.status = "in_progress";
         item.attempt = att;
       }
-    });
+    }
 
     const list = Array.from(studentMap.values());
     list.sort((a, b) => (a.student.studentName || "").localeCompare(b.student.studentName || "", "vi"));
@@ -1370,14 +1557,15 @@ export async function getClassExamProgress(
 }
 
 /**
- * Học sinh tham gia lớp học bằng mã code (6 ký tự)
+ * Học sinh gửi yêu cầu tham gia lớp học bằng mã code (6 ký tự)
+ * - Tạo trạng thái 'pending' chờ giáo viên phê duyệt
  */
 export async function joinClassByCode(
   joinCode: string,
   studentId: string,
   studentName: string,
   studentEmail: string = ""
-): Promise<ClassRoom> {
+): Promise<{ class: ClassRoom; status: "pending" | "approved" }> {
   const cleanCode = joinCode.trim().toUpperCase();
   const classesRef = collection(db, "classes");
   const q = query(classesRef, where("joinCode", "==", cleanCode));
@@ -1390,43 +1578,216 @@ export async function joinClassByCode(
   const classDoc = snap.docs[0];
   const classData = { id: classDoc.id, ...classDoc.data() } as ClassRoom;
 
-  // 1. Cập nhật classIds trong document người dùng
-  try {
-    const userRef = doc(db, "users", studentId);
-    await updateDoc(userRef, {
-      classIds: arrayUnion(classData.id),
-    });
-  } catch {
-    await setDoc(
-      doc(db, "users", studentId),
-      { classIds: arrayUnion(classData.id) },
-      { merge: true }
-    );
+  // 1. Không cho phép Giáo viên phụ trách tự gửi yêu cầu vào lớp của chính mình
+  if (classData.teacherId === studentId || (classData.teacherIds || []).includes(studentId)) {
+    throw new Error("Bạn là giáo viên phụ trách lớp học này, không cần gửi yêu cầu tham gia.");
   }
 
-  // 2. Thêm record học sinh vào subcollection `classes/{classId}/students/{studentId}`
-  try {
-    const studentMembershipRef = doc(db, "classes", classData.id, "students", studentId);
-    const membershipSnap = await getDoc(studentMembershipRef);
-    if (!membershipSnap.exists()) {
-      await setDoc(studentMembershipRef, {
-        studentId,
-        studentName,
-        studentEmail: studentEmail || "",
-        joinedAt: new Date().toISOString(),
-      });
+  // 2. Kiểm tra xem học sinh đã có yêu cầu hoặc đã là thành viên trong lớp chưa
+  const studentMembershipRef = doc(db, "classes", classData.id, "students", studentId);
+  const membershipSnap = await getDoc(studentMembershipRef);
 
-      // Tăng số lượng học sinh trong lớp
-      await updateDoc(doc(db, "classes", classData.id), {
-        studentCount: increment(1),
+  if (membershipSnap.exists()) {
+    const existing = membershipSnap.data();
+    if (existing.status === "approved" || (!existing.status && existing.joinedAt)) {
+      throw new Error(`Bạn đã là thành viên chính thức của lớp "${classData.name}" rồi.`);
+    }
+    if (existing.status === "pending") {
+      throw new Error(`Yêu cầu tham gia lớp "${classData.name}" của bạn đang chờ giáo viên phê duyệt. Vui lòng đợi thầy/cô xác nhận.`);
+    }
+    // Nếu trước đó bị 'rejected' -> Cho phép gửi lại yêu cầu mới
+  }
+
+  // 3. Tạo yêu cầu với trạng thái 'pending'
+  await setDoc(
+    studentMembershipRef,
+    {
+      studentId,
+      studentName: studentName || "Học sinh",
+      studentEmail: studentEmail || "",
+      status: "pending",
+      requestedAt: new Date().toISOString(),
+      reviewedAt: null,
+      reviewedBy: null,
+      rejectionReason: null,
+    },
+    { merge: true }
+  );
+
+  return {
+    class: classData,
+    status: "pending",
+  };
+}
+
+/**
+ * Lấy danh sách học sinh đang chờ duyệt vào lớp (Dành cho Giáo viên)
+ */
+export async function getPendingClassRequests(classId: string): Promise<ClassStudent[]> {
+  const list: ClassStudent[] = [];
+  try {
+    const studentsRef = collection(db, "classes", classId, "students");
+    const q = query(studentsRef, where("status", "==", "pending"));
+    const snap = await getDocs(q);
+
+    for (const d of snap.docs) {
+      const sdata = d.data();
+      let name = sdata.studentName;
+      let email = sdata.studentEmail;
+      let studentCode = sdata.studentCode;
+      let className = sdata.className;
+
+      // Tra cứu thông tin hồ sơ mới nhất từ users nếu thiếu
+      if (!name || !email) {
+        try {
+          const uDoc = await getDoc(doc(db, "users", d.id));
+          if (uDoc.exists()) {
+            const u = uDoc.data();
+            name = name || u.name;
+            email = email || u.email;
+            studentCode = studentCode || u.studentCode;
+            className = className || u.className;
+          }
+        } catch {}
+      }
+
+      list.push({
+        studentId: d.id,
+        studentName: name || "Học sinh",
+        studentEmail: email || "",
+        studentCode: studentCode || "",
+        className: className || "",
+        status: "pending",
+        requestedAt: sdata.requestedAt || new Date().toISOString(),
       });
-      classData.studentCount = (classData.studentCount || 0) + 1;
+    }
+
+    list.sort(
+      (a, b) =>
+        new Date(b.requestedAt || 0).getTime() - new Date(a.requestedAt || 0).getTime()
+    );
+  } catch (err) {
+    console.error("Lỗi lấy danh sách học sinh chờ duyệt:", err);
+  }
+  return list;
+}
+
+/**
+ * Giáo viên phê duyệt (Approve) hoặc từ chối (Reject) yêu cầu tham gia lớp
+ */
+export async function reviewClassStudentRequest(
+  classId: string,
+  studentId: string,
+  reviewerId: string,
+  decision: "approved" | "rejected",
+  rejectionReason: string = ""
+): Promise<void> {
+  const studentMembershipRef = doc(db, "classes", classId, "students", studentId);
+  const classRef = doc(db, "classes", classId);
+  const userRef = doc(db, "users", studentId);
+
+  const memSnap = await getDoc(studentMembershipRef);
+  const wasApproved = memSnap.exists() && memSnap.data().status === "approved";
+
+  // 1. Cập nhật trạng thái trong classes/{classId}/students/{studentId}
+  await setDoc(
+    studentMembershipRef,
+    {
+      studentId,
+      status: decision,
+      reviewedAt: new Date().toISOString(),
+      reviewedBy: reviewerId,
+      rejectionReason: decision === "rejected" ? rejectionReason : null,
+      ...(decision === "approved" ? { joinedAt: new Date().toISOString() } : {}),
+    },
+    { merge: true }
+  );
+
+  // 2. Nếu APPROVED:
+  if (decision === "approved" && !wasApproved) {
+    try {
+      await updateDoc(userRef, {
+        classIds: arrayUnion(classId),
+        updatedAt: new Date().toISOString(),
+      });
+    } catch {
+      await setDoc(
+        userRef,
+        {
+          classIds: arrayUnion(classId),
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+    }
+
+    try {
+      await updateDoc(classRef, {
+        studentCount: increment(1),
+        updatedAt: new Date().toISOString(),
+      });
+    } catch {}
+  }
+
+  // 3. Nếu REJECTED và trước đó đã approved:
+  if (decision === "rejected" && wasApproved) {
+    try {
+      const { arrayRemove } = await import("firebase/firestore");
+      await updateDoc(userRef, {
+        classIds: arrayRemove(classId),
+        updatedAt: new Date().toISOString(),
+      });
+    } catch {}
+
+    try {
+      await updateDoc(classRef, {
+        studentCount: increment(-1),
+        updatedAt: new Date().toISOString(),
+      });
+    } catch {}
+  }
+}
+
+/**
+ * Học sinh tự hủy yêu cầu tham gia lớp khi đang chờ duyệt
+ */
+export async function cancelPendingJoinRequest(
+  classId: string,
+  studentId: string
+): Promise<void> {
+  const studentMembershipRef = doc(db, "classes", classId, "students", studentId);
+  const snap = await getDoc(studentMembershipRef);
+  if (snap.exists() && snap.data().status === "pending") {
+    const { deleteDoc } = await import("firebase/firestore");
+    await deleteDoc(studentMembershipRef);
+  }
+}
+
+/**
+ * Lấy danh sách các lớp mà học sinh đang gửi yêu cầu và đang chờ duyệt
+ */
+export async function getStudentPendingClasses(
+  studentId: string
+): Promise<{ classId: string; className: string; teacherName: string; requestedAt: any }[]> {
+  const pendingClasses: { classId: string; className: string; teacherName: string; requestedAt: any }[] = [];
+  try {
+    const classesSnap = await getDocs(collection(db, "classes"));
+    for (const cDoc of classesSnap.docs) {
+      const cData = cDoc.data();
+      const memDoc = await getDoc(doc(db, "classes", cDoc.id, "students", studentId));
+      if (memDoc.exists() && memDoc.data().status === "pending") {
+        pendingClasses.push({
+          classId: cDoc.id,
+          className: cData.name || "Lớp học phần",
+          teacherName: cData.teacherName || "Giáo viên",
+          requestedAt: memDoc.data().requestedAt || null,
+        });
+      }
     }
   } catch (err) {
-    console.warn("Lưu membership lớp học:", err);
+    console.warn("Lỗi kiểm tra danh sách lớp chờ duyệt của học sinh:", err);
   }
-
-  return classData;
+  return pendingClasses;
 }
 
 // ==================== 2. ĐỀ THI (EXAMS) ====================
@@ -1645,6 +2006,59 @@ export async function deleteQuestionItem(examId: string, qId: string): Promise<v
 }
 
 /**
+ * Cài đặt tổng điểm cho toàn bộ bộ câu hỏi của đề thi và chia đều cho từng câu
+ * (Ví dụ: Thang 10 điểm cho 20 câu -> mỗi câu 0.5 điểm; cho 40 câu -> mỗi câu 0.25 điểm)
+ */
+export async function distributeExamPoints(
+  examId: string,
+  totalScore: number
+): Promise<{ updatedCount: number; pointsPerQuestion: number; totalPoints: number }> {
+  const questions = await getQuestionsByExamId(examId);
+  const count = questions.length;
+  if (count === 0) {
+    await updateDoc(doc(db, "exams", examId), {
+      totalPoints: totalScore,
+      updatedAt: new Date().toISOString(),
+    });
+    return { updatedCount: 0, pointsPerQuestion: 0, totalPoints: totalScore };
+  }
+
+  // Điểm cơ bản cho mỗi câu: làm tròn 2 chữ số thập phân
+  const roundedPoints = Math.round((totalScore / count) * 100) / 100;
+
+  // Đảm bảo tổng điểm của tất cả các câu cộng lại khớp hoàn hảo với totalScore
+  const pointsList: number[] = new Array(count).fill(roundedPoints);
+  const currentSum = Math.round(pointsList.reduce((a, b) => a + b, 0) * 100) / 100;
+  const diff = Math.round((totalScore - currentSum) * 100) / 100;
+  if (Math.abs(diff) > 0 && Math.abs(diff) < 1) {
+    // Điều chỉnh phần dư (ví dụ 0.01) vào câu đầu tiên để tổng đúng chuẩn
+    pointsList[0] = Math.round((pointsList[0] + diff) * 100) / 100;
+  }
+
+  const batch = writeBatch(db);
+  questions.forEach((q, idx) => {
+    const qPoints = pointsList[idx];
+    batch.update(doc(db, "exams", examId, "questions", q.id), {
+      points: qPoints,
+    });
+  });
+
+  batch.update(doc(db, "exams", examId), {
+    totalPoints: totalScore,
+    questionCount: count,
+    updatedAt: new Date().toISOString(),
+  });
+
+  await batch.commit();
+
+  return {
+    updatedCount: count,
+    pointsPerQuestion: roundedPoints,
+    totalPoints: totalScore,
+  };
+}
+
+/**
  * Import hàng loạt câu hỏi từ file Excel/JSON vào Firestore bằng Batch Write
  */
 export async function batchImportQuestions(
@@ -1655,75 +2069,82 @@ export async function batchImportQuestions(
   const letters = ["a", "b", "c", "d", "e", "f"];
 
   if (mode === "replace") {
-    // Xóa toàn bộ câu hỏi và đáp án cũ
+    // Xóa toàn bộ câu hỏi và đáp án cũ có phân mẻ (tối đa 400 thao tác / batch)
     const [qSnap, kSnap] = await Promise.all([
       getDocs(collection(db, "exams", examId, "questions")),
       getDocs(collection(db, "exams", examId, "answerKeys")),
     ]);
-    const deleteBatch = writeBatch(db);
-    qSnap.docs.forEach((d) => deleteBatch.delete(d.ref));
-    kSnap.docs.forEach((d) => deleteBatch.delete(d.ref));
-    await deleteBatch.commit();
+    const allDocsToDelete = [...qSnap.docs, ...kSnap.docs];
+    for (let i = 0; i < allDocsToDelete.length; i += 400) {
+      const chunk = allDocsToDelete.slice(i, i + 400);
+      const deleteBatch = writeBatch(db);
+      chunk.forEach((d) => deleteBatch.delete(d.ref));
+      await deleteBatch.commit();
+    }
   }
 
   const existingQuestions = mode === "append" ? await getQuestionsByExamId(examId) : [];
   let currentOrder = existingQuestions.length;
 
-  // Chia nhỏ thành các batch (tối đa 500 thao tác / batch theo giới hạn Firestore)
-  const batch = writeBatch(db);
+  // Phân mẻ (Chunking) tối đa 150 câu hỏi / mẻ (tương ứng 300 write ops), chống vượt ngưỡng 500 ops của Firestore
+  const CHUNK_SIZE = 150;
+  for (let i = 0; i < importItems.length; i += CHUNK_SIZE) {
+    const chunk = importItems.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
 
-  for (const item of importItems) {
-    currentOrder++;
-    const qId = `q-${Date.now()}-${currentOrder}-${Math.random().toString(36).substring(2, 6)}`;
+    for (const item of chunk) {
+      currentOrder++;
+      const qId = `q-${Date.now()}-${currentOrder}-${Math.random().toString(36).substring(2, 6)}`;
 
-    let options: any[] = [];
-    if (["single", "multiple"].includes(item.type) && item.options) {
-      options = item.options.map((t, idx) => ({ id: letters[idx], text: t }));
-    } else if (item.type === "truefalse") {
-      options = letters.slice(0, 4).map((l, idx) => ({
-        id: l,
-        text: item.options?.[idx] || `Ý ${l}`,
-      }));
+      let options: any[] = [];
+      if (["single", "multiple"].includes(item.type) && item.options) {
+        options = item.options.map((t, idx) => ({ id: letters[idx], text: t }));
+      } else if (item.type === "truefalse") {
+        options = letters.slice(0, 4).map((l, idx) => ({
+          id: l,
+          text: item.options?.[idx] || `Ý ${l}`,
+        }));
+      }
+
+      let correct = item.answer;
+      if (item.type === "short") {
+        correct = {
+          accepted: Array.isArray(item.answer) ? item.answer : [String(item.answer)],
+          numeric: item.numeric,
+          tolerance: item.tolerance,
+        };
+      } else if (item.type === "truefalse" && Array.isArray(item.answer)) {
+        correct = {
+          a: Boolean(item.answer[0]),
+          b: Boolean(item.answer[1]),
+          c: Boolean(item.answer[2]),
+          d: Boolean(item.answer[3]),
+        };
+      }
+
+      const questionDoc: Question = {
+        id: qId,
+        order: currentOrder,
+        type: item.type,
+        text: item.text,
+        imageUrl: item.imageUrl || null,
+        options,
+        points: item.points || 1,
+      };
+
+      const keyDoc: AnswerKey = {
+        id: qId,
+        type: item.type,
+        correct,
+        explanation: item.explanation || "",
+      };
+
+      batch.set(doc(db, "exams", examId, "questions", qId), questionDoc);
+      batch.set(doc(db, "exams", examId, "answerKeys", qId), keyDoc);
     }
 
-    let correct = item.answer;
-    if (item.type === "short") {
-      correct = {
-        accepted: Array.isArray(item.answer) ? item.answer : [String(item.answer)],
-        numeric: item.numeric,
-        tolerance: item.tolerance,
-      };
-    } else if (item.type === "truefalse" && Array.isArray(item.answer)) {
-      correct = {
-        a: Boolean(item.answer[0]),
-        b: Boolean(item.answer[1]),
-        c: Boolean(item.answer[2]),
-        d: Boolean(item.answer[3]),
-      };
-    }
-
-    const questionDoc: Question = {
-      id: qId,
-      order: currentOrder,
-      type: item.type,
-      text: item.text,
-      imageUrl: item.imageUrl || null,
-      options,
-      points: item.points || 1,
-    };
-
-    const keyDoc: AnswerKey = {
-      id: qId,
-      type: item.type,
-      correct,
-      explanation: item.explanation || "",
-    };
-
-    batch.set(doc(db, "exams", examId, "questions", qId), questionDoc);
-    batch.set(doc(db, "exams", examId, "answerKeys", qId), keyDoc);
+    await batch.commit();
   }
-
-  await batch.commit();
 
   // Cập nhật lại số câu và điểm cho đề thi
   const allQ = await getQuestionsByExamId(examId);
@@ -1739,12 +2160,14 @@ export async function batchImportQuestions(
 
 /**
  * Lấy tất cả lượt làm bài của một đề thi từ Firestore
+ * Tối ưu hóa: Loại bỏ quét cạn toàn bộ collection attempts khi đề thi có 0 lượt nộp
  */
 export async function getAttemptsByExamId(examId: string): Promise<Attempt[]> {
   try {
     const q = query(collection(db, "attempts"), where("examId", "==", examId));
     const snap = await getDocs(q);
     const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Attempt));
+
     list.sort((a, b) => {
       const timeA = new Date(a.submittedAt || a.startedAt || 0).getTime();
       const timeB = new Date(b.submittedAt || b.startedAt || 0).getTime();
@@ -1752,7 +2175,7 @@ export async function getAttemptsByExamId(examId: string): Promise<Attempt[]> {
     });
     return list;
   } catch (err) {
-    console.error("Lỗi lấy danh sách bài thi từ Firestore:", err);
+    console.error("Lỗi query attempts theo examId:", err);
     return [];
   }
 }
@@ -1799,6 +2222,68 @@ export async function getAttemptById(attemptId: string): Promise<Attempt | null>
  */
 export async function saveAttempt(attempt: Attempt): Promise<void> {
   await setDoc(doc(db, "attempts", attempt.id), attempt, { merge: true });
+}
+
+/**
+ * Nộp bài thi an toàn:
+ * Ưu tiên gọi Endpoint máy chủ (/api/submit-attempt) để chấm điểm khép kín
+ * và ghi nhận kết quả điểm số vào Firestore. Có fallback đảm bảo học sinh không bị gián đoạn.
+ */
+export async function submitExamAttemptSecurely(
+  attemptId: string,
+  answers: Record<string, any>,
+  studentInfo?: { name?: string; email?: string; studentCode?: string }
+): Promise<Attempt> {
+  // 1. Thử gửi lên máy chủ chấm điểm bảo mật
+  try {
+    const res = await fetch("/api/submit-attempt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ attemptId, answers, studentInfo }),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && data.attempt) {
+        return data.attempt as Attempt;
+      }
+      if (data.error) {
+        throw new Error(data.error);
+      }
+    }
+  } catch (apiErr: any) {
+    console.warn("Chấm điểm server không phản hồi hoặc gặp lỗi, sử dụng fallback an toàn:", apiErr);
+  }
+
+  // 2. Fallback an toàn (khi không kết nối được API server / chạy offline)
+  const att = await getAttemptById(attemptId);
+  if (!att) throw new Error("Không tìm thấy lượt làm bài để nộp.");
+
+  const [exam, questions, answerKeys] = await Promise.all([
+    getExamById(att.examId),
+    getQuestionsByExamId(att.examId),
+    getAnswerKeysByExamId(att.examId),
+  ]);
+
+  const { evaluateAttempt } = await import("./grading");
+  const shouldReveal = exam?.showAnswers === "afterSubmit";
+  const evalRes = evaluateAttempt(questions, answerKeys, answers, shouldReveal);
+
+  const updatedAttempt: Attempt = {
+    ...att,
+    status: "submitted",
+    submittedAt: new Date().toISOString(),
+    studentName: att.studentName || studentInfo?.name || "Học sinh",
+    studentEmail: att.studentEmail || studentInfo?.email || "",
+    studentCode: att.studentCode || studentInfo?.studentCode || "",
+    answers,
+    score: evalRes.score,
+    maxScore: evalRes.maxScore,
+    detail: evalRes.detail,
+  };
+
+  await saveAttempt(updatedAttempt);
+  return updatedAttempt;
 }
 
 // ==================== 5. QUẢN LÝ FILE ĐÍNH KÈM ====================

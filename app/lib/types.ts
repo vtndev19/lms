@@ -30,12 +30,20 @@ export interface StudentImportItem {
   password?: string;
 }
 
+export type MemberStatus = "pending" | "approved" | "rejected";
+
 export interface ClassStudent {
   studentId: string;
   studentName: string;
   studentEmail?: string;
   studentCode?: string;
+  className?: string; // Lớp hành chính cố định từ CSDL học sinh dùng chung (ví dụ: 10A1)
   joinedAt?: any;
+  status?: MemberStatus;
+  requestedAt?: any;
+  reviewedAt?: any;
+  reviewedBy?: string;
+  rejectionReason?: string;
 }
 
 export interface ClassStudentSubmission {
@@ -147,6 +155,8 @@ export interface Attempt {
   examId: string;
   studentId: string;
   studentName: string;
+  studentEmail?: string;
+  studentCode?: string;
   classId: string;
   attemptNo: number;
   status: AttemptStatus;

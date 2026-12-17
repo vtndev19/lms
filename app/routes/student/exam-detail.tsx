@@ -88,6 +88,8 @@ export default function StudentExamDetailPage() {
         examId: id,
         studentId: userProfile.uid,
         studentName: userProfile.name || "Học sinh",
+        studentEmail: userProfile.email || "",
+        studentCode: userProfile.studentCode || "",
         classId: matchingClassId,
         attemptNo: completedCount + 1,
         status: "in_progress",

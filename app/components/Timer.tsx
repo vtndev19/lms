@@ -29,6 +29,14 @@ export const Timer: React.FC<TimerProps> = ({ deadline, onExpire }) => {
       return;
     }
 
+    const initialDiff = deadlineDate.getTime() - Date.now();
+    if (initialDiff <= 0) {
+      setTimeLeftMs(0);
+      if (onExpire) onExpire();
+      return;
+    }
+    setTimeLeftMs(initialDiff);
+
     const interval = setInterval(() => {
       const now = new Date().getTime();
       const diff = deadlineDate.getTime() - now;

@@ -21,6 +21,37 @@ import {
   RotateCcw,
 } from "lucide-react";
 
+export function isExamClosed(exam: Exam | null): boolean {
+  if (!exam) return false;
+  if (exam.status === "closed") return true;
+  if (!exam.closeAt) return false;
+
+  let closeTime = 0;
+  if (typeof exam.closeAt === "string") {
+    closeTime = new Date(exam.closeAt).getTime();
+  } else if (typeof exam.closeAt?.toMillis === "function") {
+    closeTime = exam.closeAt.toMillis();
+  } else if (typeof exam.closeAt?.toDate === "function") {
+    closeTime = exam.closeAt.toDate().getTime();
+  } else if (exam.closeAt instanceof Date) {
+    closeTime = exam.closeAt.getTime();
+  } else if (typeof exam.closeAt?.seconds === "number") {
+    closeTime = exam.closeAt.seconds * 1000;
+  }
+
+  return closeTime > 0 && Date.now() >= closeTime;
+}
+
+export function checkCanShowAnswers(exam: Exam | null): boolean {
+  if (!exam) return false;
+  if (exam.showAnswers === "never") return false;
+  if (exam.showAnswers === "afterSubmit") return true;
+  if (exam.showAnswers === "afterClose") {
+    return isExamClosed(exam);
+  }
+  return false;
+}
+
 export default function ExamResultPage() {
   const { id } = useParams<{ id: string }>();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
@@ -40,14 +71,40 @@ export default function ExamResultPage() {
       if (!att) return;
       setAttempt(att);
 
-      const [eDoc, qList, kList] = await Promise.all([
+      const [eDoc, qList] = await Promise.all([
         getExamById(att.examId),
         getQuestionsByExamId(att.examId),
-        getAnswerKeysByExamId(att.examId),
       ]);
       setExam(eDoc);
-      setQuestions(qList);
-      setAnswerKeys(kList);
+
+      // Đồng bộ thứ tự câu hỏi và phương án y hệt lúc làm bài nếu đề có cấu hình xáo trộn
+      let processedQuestions = [...qList];
+      if (eDoc?.shuffleQuestions && att.seed) {
+        const { shuffleWithSeed } = await import("../../lib/utils.ts");
+        processedQuestions = shuffleWithSeed(processedQuestions, att.seed);
+      }
+      if (eDoc?.shuffleOptions && att.seed) {
+        const { shuffleWithSeed } = await import("../../lib/utils.ts");
+        processedQuestions = processedQuestions.map((q, idx) => {
+          if (["single", "multiple"].includes(q.type) && q.options.length > 0) {
+            return {
+              ...q,
+              options: shuffleWithSeed(q.options, att.seed + idx),
+            };
+          }
+          return q;
+        });
+      }
+      setQuestions(processedQuestions);
+
+      // Chỉ tải answerKeys từ Firestore nếu chính sách đề thi cho phép học sinh xem đáp án
+      const allowAnswers = checkCanShowAnswers(eDoc);
+      if (allowAnswers) {
+        const kList = await getAnswerKeysByExamId(att.examId);
+        setAnswerKeys(kList);
+      } else {
+        setAnswerKeys({});
+      }
 
       // Bắn pháo hoa ăn mừng nếu điểm cao (>= 50%)
       if (att.score && att.maxScore && att.score / att.maxScore >= 0.5) {
@@ -95,7 +152,7 @@ export default function ExamResultPage() {
     durationStr = `${mins} phút`;
   }
 
-  const canShowAnswers = exam.showAnswers !== "never";
+  const canShowAnswers = checkCanShowAnswers(exam);
 
   return (
     <ProtectedRoute allowedRole="student">
@@ -150,7 +207,9 @@ export default function ExamResultPage() {
               </h2>
               {!canShowAnswers && (
                 <span className="text-xs text-amber-700 bg-amber-50 px-3 py-1 rounded-full border border-amber-200">
-                  Đề thi này không mở đáp án công khai
+                  {exam.showAnswers === "afterClose"
+                    ? "Đáp án và lời giải sẽ hiển thị sau khi đề thi đóng"
+                    : "Đề thi này không mở đáp án công khai"}
                 </span>
               )}
             </div>
@@ -159,7 +218,7 @@ export default function ExamResultPage() {
               {questions.map((q, idx) => {
                 const detail = attempt.detail ? attempt.detail[q.id] : undefined;
                 const studentAnswer = attempt.answers ? attempt.answers[q.id] : undefined;
-                const key = answerKeys[q.id];
+                const key = canShowAnswers ? answerKeys[q.id] : undefined;
 
                 return (
                   <QuestionRenderer
@@ -169,11 +228,17 @@ export default function ExamResultPage() {
                     mode="review"
                     value={studentAnswer}
                     resultDetail={
-                      detail || {
-                        earned: 0,
-                        correct: canShowAnswers ? key?.correct : undefined,
-                        explanation: canShowAnswers ? key?.explanation : undefined,
-                      }
+                      detail
+                        ? {
+                            earned: detail.earned,
+                            correct: canShowAnswers ? detail.correct || key?.correct : undefined,
+                            explanation: canShowAnswers ? detail.explanation || key?.explanation : undefined,
+                          }
+                        : {
+                            earned: 0,
+                            correct: canShowAnswers ? key?.correct : undefined,
+                            explanation: canShowAnswers ? key?.explanation : undefined,
+                          }
                     }
                   />
                 );

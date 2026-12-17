@@ -1,9 +1,28 @@
 import { reactRouter } from "@react-router/dev/vite";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+import { handleApiRequest } from "./server/serverHandler.ts";
+
+function apiMiddlewarePlugin(): Plugin {
+  return {
+    name: "api-middleware-plugin",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        try {
+          const handled = await handleApiRequest(req, res);
+          if (!handled) {
+            next();
+          }
+        } catch (err) {
+          next(err);
+        }
+      });
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [tailwindcss(), reactRouter()],
+  plugins: [tailwindcss(), reactRouter(), apiMiddlewarePlugin()],
   resolve: {
     tsconfigPaths: true,
   },

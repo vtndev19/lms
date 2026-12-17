@@ -2,15 +2,19 @@ import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth, connectAuthEmulator } from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
 
+const env: Record<string, string | undefined> = 
+  (typeof import.meta !== "undefined" && (import.meta as any).env) || 
+  (typeof process !== "undefined" && (process as any).env) || {};
+
 // Cấu hình Firebase dự án vj-lms
 export const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyD8F86j7_5QKKc_hDpVyzE7R091NIHoDCM",
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "vj-lms.firebaseapp.com",
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "vj-lms",
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "vj-lms.firebasestorage.app",
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "20653710124",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:20653710124:web:c5c5798c0fc93969376a89",
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || "G-0L2FHG8DZP",
+  apiKey: env.VITE_FIREBASE_API_KEY || "AIzaSyD8F86j7_5QKKc_hDpVyzE7R091NIHoDCM",
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || "vj-lms.firebaseapp.com",
+  projectId: env.VITE_FIREBASE_PROJECT_ID || "vj-lms",
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || "vj-lms.firebasestorage.app",
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || "20653710124",
+  appId: env.VITE_FIREBASE_APP_ID || "1:20653710124:web:c5c5798c0fc93969376a89",
+  measurementId: env.VITE_FIREBASE_MEASUREMENT_ID || "G-0L2FHG8DZP",
 };
 
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
@@ -23,7 +27,7 @@ export const getFirebaseStorage = async () => {
   if (!_storage) {
     const { getStorage, connectStorageEmulator } = await import("firebase/storage");
     _storage = getStorage(app);
-    if (import.meta.env.VITE_USE_EMULATOR === "true") {
+    if (env.VITE_USE_EMULATOR === "true") {
       const host = typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost";
       connectStorageEmulator(_storage, host, 9199);
     }
@@ -46,7 +50,7 @@ if (typeof window !== "undefined") {
 }
 
 // Kết nối Emulator cục bộ nếu biến VITE_USE_EMULATOR = "true"
-if (import.meta.env.VITE_USE_EMULATOR === "true") {
+if (env.VITE_USE_EMULATOR === "true") {
   try {
     const host = typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost";
     connectAuthEmulator(auth, `http://${host}:9099`, { disableWarnings: true });

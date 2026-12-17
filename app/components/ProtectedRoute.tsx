@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { Link, Navigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import type { UserRole } from "../lib/types";
@@ -10,8 +10,7 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRole }) => {
-  const { userProfile, role, loading, switchRole } = useAuth();
-  const [switching, setSwitching] = useState(false);
+  const { currentUser, userProfile, role, loading } = useAuth();
 
   if (loading) {
     return (
@@ -25,16 +24,13 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
   }
 
   if (!userProfile) {
+    if (currentUser) {
+      return <Navigate to="/select-role" replace />;
+    }
     return <Navigate to="/login" replace />;
   }
 
   if (allowedRole && role !== allowedRole) {
-    const handleSwitch = async () => {
-      setSwitching(true);
-      await switchRole(allowedRole);
-      setSwitching(false);
-    };
-
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
         <div className="bg-white rounded-3xl border border-slate-200 p-8 max-w-md w-full text-center shadow-xs space-y-4">
@@ -42,26 +38,18 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
             <AlertCircle className="w-7 h-7" />
           </div>
           <h2 className="text-lg font-bold text-slate-900">
-            Yêu cầu quyền {allowedRole === "teacher" ? "Giáo viên" : "Học sinh"}
+            Không có quyền truy cập
           </h2>
           <p className="text-xs text-slate-500 leading-relaxed">
-            Tài khoản hiện tại của bạn (<strong>{userProfile.name}</strong> - {userProfile.email}) đang ở vai trò <strong>{role === "teacher" ? "Giáo viên" : "Học sinh"}</strong>.
+            Khu vực này yêu cầu quyền <strong>{allowedRole === "teacher" ? "Giáo viên" : "Học sinh"}</strong>. Tài khoản của bạn (<strong>{userProfile.name}</strong>) đã được đăng ký cố định với vai trò <strong>{role === "teacher" ? "Giáo viên" : "Học sinh"}</strong> và không thể thay đổi.
           </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
-            <button
-              type="button"
-              onClick={handleSwitch}
-              disabled={switching}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-100 flex items-center justify-center gap-2"
-            >
-              <BookOpen className="w-4 h-4" />
-              {switching ? "Đang chuyển..." : `Chuyển tài khoản sang ${allowedRole === "teacher" ? "Giáo viên" : "Học sinh"}`}
-            </button>
+          <div className="flex items-center justify-center gap-2 pt-2">
             <Link
               to={role === "teacher" ? "/t" : "/s"}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold text-xs"
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-100 flex items-center justify-center gap-2"
             >
-              Về trang {role === "teacher" ? "Giáo viên" : "Học sinh"}
+              <BookOpen className="w-4 h-4" />
+              <span>Quay về trang {role === "teacher" ? "Giáo viên" : "Học sinh"}</span>
             </Link>
           </div>
         </div>

@@ -3,9 +3,9 @@ import { useNavigate, useParams, Link } from "react-router";
 import { Navbar } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
 import { useAuth } from "../../context/AuthContext";
-import { getExamById, saveExam, getClasses } from "../../lib/db";
+import { getExamById, saveExam, getClasses, distributeExamPoints } from "../../lib/db";
 import type { Exam, ClassRoom, ExamStatus, ShowAnswersPolicy } from "../../lib/types";
-import { ArrowLeft, Save, HelpCircle, Layers } from "lucide-react";
+import { ArrowLeft, Save, HelpCircle, Layers, Calculator } from "lucide-react";
 
 export default function TeacherExamEditPage() {
   const { id } = useParams<{ id: string }>();
@@ -28,6 +28,8 @@ export default function TeacherExamEditPage() {
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [shuffleOptions, setShuffleOptions] = useState(false);
   const [showAnswers, setShowAnswers] = useState<ShowAnswersPolicy>("afterSubmit");
+  const [totalPoints, setTotalPoints] = useState<number>(10);
+  const [autoDistribute, setAutoDistribute] = useState<boolean>(true);
 
   useEffect(() => {
     async function init() {
@@ -47,6 +49,7 @@ export default function TeacherExamEditPage() {
           setShuffleQuestions(Boolean(found.shuffleQuestions));
           setShuffleOptions(Boolean(found.shuffleOptions));
           setShowAnswers(found.showAnswers || "afterSubmit");
+          setTotalPoints(found.totalPoints || 10);
         }
       } else if (cList.length > 0) {
         // Mặc định chọn lớp đầu tiên
@@ -70,6 +73,7 @@ export default function TeacherExamEditPage() {
 
     setSaving(true);
     try {
+      const parsedPoints = Number(totalPoints) || 10;
       const saved = await saveExam({
         id: isNew ? undefined : id,
         title: title.trim(),
@@ -82,7 +86,17 @@ export default function TeacherExamEditPage() {
         shuffleQuestions,
         shuffleOptions,
         showAnswers,
+        totalPoints: parsedPoints,
       });
+
+      // Nếu chỉnh sửa đề thi cũ và bật tự động chia đều điểm
+      if (!isNew && id && autoDistribute) {
+        try {
+          await distributeExamPoints(id, parsedPoints);
+        } catch (distErr) {
+          console.warn("Lỗi tự động chia đều điểm:", distErr);
+        }
+      }
 
       if (isNew) {
         // Tạo xong chuyển ngay đến trang soạn câu hỏi
@@ -262,6 +276,78 @@ export default function TeacherExamEditPage() {
                     <option value="closed">Đã đóng (Không nhận bài mới)</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Cài đặt Thang điểm Đề thi & Chia đều */}
+              <div className="p-5 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Calculator className="w-4 h-4 text-amber-700" />
+                  <span className="font-bold text-xs text-amber-950 uppercase tracking-wider">
+                    Thang điểm đề thi & Phân bổ điểm
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                  <div className="w-full sm:w-48">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Tổng điểm đề thi
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min="0.1"
+                        max="1000"
+                        step="0.1"
+                        value={totalPoints}
+                        onChange={(e) => setTotalPoints(parseFloat(e.target.value) || 0)}
+                        className="w-full pl-3.5 pr-12 py-2 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 bg-white"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                        điểm
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 space-y-1">
+                    <span className="text-xs font-semibold text-slate-700 block">
+                      Chọn nhanh thang điểm:
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {[10, 20, 50, 100].map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => setTotalPoints(val)}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            totalPoints === val
+                              ? "bg-amber-600 text-white shadow-xs"
+                              : "bg-white hover:bg-slate-100 border border-slate-200 text-slate-700"
+                          }`}
+                        >
+                          {val} điểm
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {!isNew && (
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={autoDistribute}
+                      onChange={(e) => setAutoDistribute(e.target.checked)}
+                      className="w-4 h-4 rounded text-amber-600"
+                    />
+                    <span>
+                      Tự động chia đều thang điểm này cho tất cả câu hỏi của đề thi khi lưu
+                    </span>
+                  </label>
+                )}
+
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  💡 Điểm số sẽ được chia đều cho tất cả câu hỏi. Riêng câu <strong>Chọn nhiều</strong> và <strong>Đúng/Sai</strong> tiếp tục được chia nhỏ điểm cho từng ý.
+                </p>
               </div>
 
               {/* Xáo trộn & Chính sách xem đáp án */}

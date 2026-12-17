@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth, getFirebaseErrorMessage } from "../../context/AuthContext";
 import {
@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   X,
   Mail,
+  User,
 } from "lucide-react";
 
 export function GoogleIcon() {
@@ -37,10 +38,20 @@ export function GoogleIcon() {
 }
 
 export default function LoginPage() {
-  const { login, loginWithGoogle, resetPassword } = useAuth();
+  const { currentUser, userProfile, role, loading: authLoading, login, loginWithGoogle, resetPassword } = useAuth();
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState("");
+  // Tự động chuyển hướng nếu người dùng đã đăng nhập sẵn
+  useEffect(() => {
+    if (authLoading) return;
+    if (userProfile?.role) {
+      navigate(userProfile.role === "teacher" ? "/t" : "/s", { replace: true });
+    } else if (currentUser && !userProfile?.role) {
+      navigate("/select-role", { replace: true });
+    }
+  }, [currentUser, userProfile, authLoading, navigate]);
+
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,10 +67,22 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!username.trim()) {
+      setError("Vui lòng nhập tên đăng nhập hoặc email.");
+      return;
+    }
+    if (!password) {
+      setError("Vui lòng nhập mật khẩu.");
+      return;
+    }
     setLoading(true);
     try {
-      const profile = await login(email.trim(), password);
-      navigate(profile.role === "teacher" ? "/t" : "/s");
+      const profile = await login(username.trim(), password);
+      if (profile?.role) {
+        navigate(profile.role === "teacher" ? "/t" : "/s");
+      } else {
+        navigate("/select-role");
+      }
     } catch (err: any) {
       setError(getFirebaseErrorMessage(err));
     } finally {
@@ -71,8 +94,14 @@ export default function LoginPage() {
     setError(null);
     setGoogleLoading(true);
     try {
-      const profile = await loginWithGoogle("student");
-      navigate(profile.role === "teacher" ? "/t" : "/s");
+      const result = await loginWithGoogle();
+      if (result.needsRoleSelection || !result.profile?.role) {
+        // Lần đầu đăng nhập bằng Google: Hiện màn hình chọn vai trò
+        navigate("/select-role");
+      } else {
+        // Đã có vai trò lưu trong hệ thống: Chuyển thẳng vào màn hình tương ứng
+        navigate(result.profile.role === "teacher" ? "/t" : "/s");
+      }
     } catch (err: any) {
       setError(getFirebaseErrorMessage(err));
     } finally {
@@ -82,11 +111,16 @@ export default function LoginPage() {
 
   const handleSendReset = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetEmail.trim()) return;
+    const val = resetEmail.trim();
+    if (!val) return;
+    if (!val.includes("@")) {
+      setResetStatus("Tài khoản học sinh nội bộ được quản lý bởi nhà trường. Vui lòng liên hệ trực tiếp giáo viên bộ môn hoặc chủ nhiệm để được cấp lại mật khẩu!");
+      return;
+    }
     setResetLoading(true);
     setResetStatus(null);
     try {
-      await resetPassword(resetEmail.trim());
+      await resetPassword(val);
       setResetStatus("Đã gửi email khôi phục mật khẩu. Vui lòng kiểm tra hộp thư đến hoặc thư rác!");
     } catch (err: any) {
       setResetStatus("Lỗi: " + getFirebaseErrorMessage(err));
@@ -115,7 +149,7 @@ export default function LoginPage() {
             type="button"
             disabled={googleLoading}
             onClick={handleGoogleLogin}
-            className="w-full py-3 px-4 rounded-2xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-3 hover:border-slate-400 hover:shadow-md disabled:opacity-60"
+            className="w-full py-3 px-4 rounded-2xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-3 hover:border-slate-400 hover:shadow-md disabled:opacity-60 cursor-pointer"
           >
             <GoogleIcon />
             <span>{googleLoading ? "Đang kết nối Google..." : "Đăng nhập bằng Gmail (Google)"}</span>
@@ -128,7 +162,7 @@ export default function LoginPage() {
             </div>
             <div className="relative flex justify-center text-xs">
               <span className="px-3 bg-white text-slate-400 font-semibold uppercase tracking-wider">
-                hoặc dùng Email
+                hoặc đăng nhập bằng Tên tài khoản
               </span>
             </div>
           </div>
@@ -140,18 +174,30 @@ export default function LoginPage() {
             </div>
           )}
 
-          {/* Form đăng nhập email/mật khẩu */}
+          {/* Form đăng nhập tên tài khoản / mật khẩu */}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Địa chỉ Email</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="ten@vidu.edu.vn"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
-              />
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Tên đăng nhập (Username) hoặc Email
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Ví dụ: nguyenvana, hs1001 hoặc email..."
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
+                />
+                <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+              <p className="mt-1 text-[11px] text-slate-400">
+                Học sinh nhập Tên đăng nhập hoặc Mã HS do thầy cô cấp (không cần gõ đuôi email)
+              </p>
             </div>
 
             <div>
@@ -160,7 +206,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowForgotModal(true)}
-                  className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
+                  className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
                 >
                   Quên mật khẩu?
                 </button>
@@ -169,6 +215,7 @@ export default function LoginPage() {
                 <input
                   type={showPassword ? "text" : "password"}
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
@@ -177,7 +224,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -187,10 +234,10 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-lg shadow-indigo-500/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50 mt-1"
+              className="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-lg shadow-indigo-500/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50 mt-1 cursor-pointer"
             >
               <LogIn className="w-4 h-4" />
-              {loading ? "Đang xác thực..." : "Đăng nhập với Email"}
+              {loading ? "Đang xác thực..." : "Đăng nhập"}
             </button>
           </form>
 
@@ -216,14 +263,14 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => setShowForgotModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <p className="text-xs text-slate-500 mb-4">
-              Nhập địa chỉ email tài khoản của bạn. Firebase sẽ gửi một đường link đặt lại mật khẩu về hòm thư của bạn.
+              Nhập địa chỉ email tài khoản của bạn để nhận liên kết khôi phục mật khẩu. (Học sinh sử dụng tên đăng nhập nội bộ xin liên hệ giáo viên để được cấp lại mật khẩu).
             </p>
 
             {resetStatus && (
