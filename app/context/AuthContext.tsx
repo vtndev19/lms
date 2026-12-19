@@ -59,6 +59,8 @@ interface AuthContextType {
   userProfile: UserProfile | null;
   role: UserRole | null;
   loading: boolean;
+  authNotice: string | null;
+  clearAuthNotice: () => void;
   login: (identifier: string, pass: string) => Promise<UserProfile | null>;
   register: (email: string, pass: string, name: string, role: UserRole) => Promise<UserProfile>;
   loginWithGoogle: (preferredRole?: UserRole) => Promise<GoogleLoginResult>;
@@ -75,6 +77,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
 
   const fetchProfile = useCallback(async (uid: string, fallbackUser?: FirebaseUser | null): Promise<UserProfile | null> => {
     try {
@@ -162,49 +166,71 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     let active = true;
-    const redirectPromise = getRedirectResult(auth)
-      .then(async (cred) => {
-        if (cred?.user) {
+    let unsubscribe: (() => void) | undefined;
+
+    async function initAuth() {
+      try {
+        const cred = await getRedirectResult(auth);
+        if (cred?.user && active) {
           const savedRole =
             typeof window !== "undefined"
               ? ((window.sessionStorage.getItem("lms_google_preferred_role") as UserRole | null) || undefined)
               : undefined;
           if (typeof window !== "undefined") {
             window.sessionStorage.removeItem("lms_google_preferred_role");
+            window.sessionStorage.removeItem("lms_google_redirect_pending");
           }
           await resolveGoogleUserProfile(cred.user, savedRole);
+        } else if (typeof window !== "undefined") {
+          const wasPending = window.sessionStorage.getItem("lms_google_redirect_pending") === "1";
+          if (wasPending) {
+            window.sessionStorage.removeItem("lms_google_redirect_pending");
+            window.sessionStorage.removeItem("lms_google_preferred_role");
+            if (!auth.currentUser && active) {
+              setAuthNotice(
+                "Trình duyệt đã chặn lưu phiên sau khi chuyển hướng Google (do chặn cookie bên thứ ba trên localhost). Hãy bật cho phép Pop-up cho trang này trên thanh địa chỉ trình duyệt rồi thử lại, hoặc đăng nhập bằng email/mật khẩu."
+              );
+            }
+          }
         }
-      })
-      .catch((err) => {
+      } catch (err: any) {
         console.warn("Lỗi xử lý đăng nhập Google Redirect:", err);
         if (typeof window !== "undefined") {
+          window.sessionStorage.removeItem("lms_google_redirect_pending");
           window.sessionStorage.removeItem("lms_google_preferred_role");
         }
-      });
-
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      await redirectPromise;
-      if (!active) return;
-      setCurrentUser(user);
-      if (user) {
-        try {
-          const profile = await fetchProfile(user.uid, user);
-          if (profile?.isBlocked) {
-            console.warn("Tài khoản bị khóa quyền truy cập.");
-            await signOut(auth);
-            setUserProfile(null);
-            setCurrentUser(null);
-          }
-        } catch {}
-      } else {
-        setUserProfile(null);
+        if (active) {
+          setAuthNotice(getFirebaseErrorMessage(err));
+        }
       }
-      if (active) setLoading(false);
-    });
+
+      if (!active) return;
+
+      unsubscribe = onAuthStateChanged(auth, async (user) => {
+        if (!active) return;
+        setCurrentUser(user);
+        if (user) {
+          try {
+            const profile = await fetchProfile(user.uid, user);
+            if (profile?.isBlocked) {
+              console.warn("Tài khoản bị khóa quyền truy cập.");
+              await signOut(auth);
+              setUserProfile(null);
+              setCurrentUser(null);
+            }
+          } catch {}
+        } else {
+          setUserProfile(null);
+        }
+        if (active) setLoading(false);
+      });
+    }
+
+    void initAuth();
 
     return () => {
       active = false;
-      unsubscribe();
+      if (unsubscribe) unsubscribe();
     };
   }, [fetchProfile, resolveGoogleUserProfile]);
 
@@ -296,6 +322,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginWithGoogle = async (preferredRole?: UserRole): Promise<GoogleLoginResult> => {
+    setAuthNotice(null);
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
 
@@ -309,6 +336,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         code === "auth/operation-not-supported-in-this-environment"
       ) {
         if (typeof window !== "undefined") {
+          window.sessionStorage.setItem("lms_google_redirect_pending", "1");
           if (preferredRole) {
             window.sessionStorage.setItem("lms_google_preferred_role", preferredRole);
           } else {
@@ -394,6 +422,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         userProfile,
         role: userProfile?.role || null,
         loading,
+        authNotice,
+        clearAuthNotice,
         login,
         register,
         loginWithGoogle,

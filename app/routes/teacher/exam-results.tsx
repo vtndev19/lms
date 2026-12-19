@@ -208,8 +208,9 @@ function computeQuestionErrorStats(
     const optionCounts: Record<string, number> = {};
 
     if (q.options && q.options.length > 0) {
-      q.options.forEach((opt) => {
-        optionCounts[opt.id.toLowerCase()] = 0;
+      q.options.forEach((opt, optIdx) => {
+        const key = String(opt?.id || String.fromCharCode(97 + optIdx)).toLowerCase();
+        optionCounts[key] = 0;
       });
     }
 
@@ -988,8 +989,8 @@ function QuestionErrorAnalysisSection({
                           Phân bố phương án
                         </span>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {item.question.options.map((opt) => {
-                            const optKey = opt.id.toLowerCase();
+                          {item.question.options.map((opt, optIdx) => {
+                            const optKey = String(opt?.id || String.fromCharCode(97 + optIdx)).toLowerCase();
                             const count = item.optionCounts[optKey] || 0;
                             const pct = item.answeredCount > 0 ? Math.round((count / item.answeredCount) * 100) : 0;
 

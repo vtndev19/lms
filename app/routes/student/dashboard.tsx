@@ -175,9 +175,9 @@ export default function StudentDashboard() {
       }
       if (classSearch.trim()) {
         const q = classSearch.trim().toLowerCase();
-        const matchName = cls.name.toLowerCase().includes(q);
-        const matchTeacher = cls.teacherName?.toLowerCase().includes(q);
-        const matchCode = cls.joinCode?.toLowerCase().includes(q);
+        const matchName = (cls.name || "").toLowerCase().includes(q);
+        const matchTeacher = (cls.teacherName || "").toLowerCase().includes(q);
+        const matchCode = (cls.joinCode || "").toLowerCase().includes(q);
         if (!matchName && !matchTeacher && !matchCode) return false;
       }
       return true;
@@ -199,8 +199,8 @@ export default function StudentDashboard() {
 
       if (examSearch.trim()) {
         const q = examSearch.trim().toLowerCase();
-        const matchTitle = e.title.toLowerCase().includes(q);
-        const matchDesc = e.description && e.description.toLowerCase().includes(q);
+        const matchTitle = (e.title || "").toLowerCase().includes(q);
+        const matchDesc = (e.description || "").toLowerCase().includes(q);
         if (!matchTitle && !matchDesc) return false;
       }
 
@@ -266,9 +266,9 @@ export default function StudentDashboard() {
     const q = classmateSearch.trim().toLowerCase();
     return classmates.filter(
       (s) =>
-        s.studentName.toLowerCase().includes(q) ||
-        s.studentCode?.toLowerCase().includes(q) ||
-        s.className?.toLowerCase().includes(q)
+        (s.studentName || "").toLowerCase().includes(q) ||
+        (s.studentCode || "").toLowerCase().includes(q) ||
+        (s.className || "").toLowerCase().includes(q)
     );
   }, [classmates, classmateSearch]);
 

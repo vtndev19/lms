@@ -283,8 +283,8 @@ export async function parseStudentFile(file: File): Promise<StudentImportItem[]>
   let rawRows: Record<string, any>[] = [];
 
   const isCsv =
-    file.name.toLowerCase().endsWith(".csv") ||
-    file.type.toLowerCase().includes("csv");
+    (file.name || "").toLowerCase().endsWith(".csv") ||
+    (file.type || "").toLowerCase().includes("csv");
 
   if (isCsv) {
     // Đọc UTF-8 trực tiếp để giữ nguyên tiếng Việt có dấu và định dạng ngày sinh dd/MM/yyyy

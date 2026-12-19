@@ -38,7 +38,17 @@ export function GoogleIcon() {
 }
 
 export default function LoginPage() {
-  const { currentUser, userProfile, role, loading: authLoading, login, loginWithGoogle, resetPassword } = useAuth();
+  const {
+    currentUser,
+    userProfile,
+    role,
+    loading: authLoading,
+    authNotice,
+    clearAuthNotice,
+    login,
+    loginWithGoogle,
+    resetPassword,
+  } = useAuth();
   const navigate = useNavigate();
 
   // Tự động chuyển hướng nếu người dùng đã đăng nhập sẵn
@@ -57,6 +67,13 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+
+  useEffect(() => {
+    if (authNotice) {
+      setError(authNotice);
+      clearAuthNotice();
+    }
+  }, [authNotice, clearAuthNotice]);
 
   // Modal quên mật khẩu
   const [showForgotModal, setShowForgotModal] = useState(false);

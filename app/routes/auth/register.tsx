@@ -14,7 +14,15 @@ import {
 } from "lucide-react";
 
 export default function RegisterPage() {
-  const { currentUser, userProfile, loading: authLoading, register, loginWithGoogle } = useAuth();
+  const {
+    currentUser,
+    userProfile,
+    loading: authLoading,
+    authNotice,
+    clearAuthNotice,
+    register,
+    loginWithGoogle,
+  } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -34,6 +42,13 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+
+  useEffect(() => {
+    if (authNotice) {
+      setError(authNotice);
+      clearAuthNotice();
+    }
+  }, [authNotice, clearAuthNotice]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
