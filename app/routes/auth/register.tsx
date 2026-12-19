@@ -59,6 +59,7 @@ export default function RegisterPage() {
     setGoogleLoading(true);
     try {
       const result = await loginWithGoogle(role);
+      if (result.redirecting) return;
       if (result.needsRoleSelection || !result.profile?.role) {
         navigate("/select-role");
       } else {

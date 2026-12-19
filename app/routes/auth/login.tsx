@@ -95,6 +95,7 @@ export default function LoginPage() {
     setGoogleLoading(true);
     try {
       const result = await loginWithGoogle();
+      if (result.redirecting) return;
       if (result.needsRoleSelection || !result.profile?.role) {
         // Lần đầu đăng nhập bằng Google: Hiện màn hình chọn vai trò
         navigate("/select-role");

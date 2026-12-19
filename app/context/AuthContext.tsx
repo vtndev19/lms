@@ -4,6 +4,8 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider,
   sendPasswordResetEmail,
   signOut,
@@ -48,7 +50,8 @@ export function getFirebaseErrorMessage(error: any): string {
 export interface GoogleLoginResult {
   profile: UserProfile | null;
   needsRoleSelection: boolean;
-  user: FirebaseUser;
+  user: FirebaseUser | null;
+  redirecting?: boolean;
 }
 
 interface AuthContextType {
@@ -112,8 +115,76 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     throw new Error("Không được phép thay đổi vai trò sau khi đã kích hoạt tài khoản.");
   };
 
+  const resolveGoogleUserProfile = useCallback(
+    async (user: FirebaseUser, preferredRole?: UserRole): Promise<GoogleLoginResult> => {
+      const userDocRef = doc(db, "users", user.uid);
+      const userDoc = await getDoc(userDocRef);
+
+      if (userDoc.exists()) {
+        const data = userDoc.data() as Omit<UserProfile, "uid">;
+        if (data.role) {
+          const profile: UserProfile = {
+            uid: user.uid,
+            ...data,
+            classIds: Array.isArray(data.classIds) ? data.classIds : [],
+          };
+          setUserProfile(profile);
+          return { profile, needsRoleSelection: false, user };
+        }
+      }
+
+      if (preferredRole) {
+        const newProfile: UserProfile = {
+          uid: user.uid,
+          name: user.displayName || user.email?.split("@")[0] || "Người dùng Google",
+          email: user.email || "",
+          role: preferredRole,
+          classIds: [],
+        };
+        await setDoc(
+          userDocRef,
+          {
+            ...newProfile,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        setUserProfile(newProfile);
+        return { profile: newProfile, needsRoleSelection: false, user };
+      }
+
+      setUserProfile(null);
+      return { profile: null, needsRoleSelection: true, user };
+    },
+    []
+  );
+
   useEffect(() => {
+    let active = true;
+    const redirectPromise = getRedirectResult(auth)
+      .then(async (cred) => {
+        if (cred?.user) {
+          const savedRole =
+            typeof window !== "undefined"
+              ? ((window.sessionStorage.getItem("lms_google_preferred_role") as UserRole | null) || undefined)
+              : undefined;
+          if (typeof window !== "undefined") {
+            window.sessionStorage.removeItem("lms_google_preferred_role");
+          }
+          await resolveGoogleUserProfile(cred.user, savedRole);
+        }
+      })
+      .catch((err) => {
+        console.warn("Lỗi xử lý đăng nhập Google Redirect:", err);
+        if (typeof window !== "undefined") {
+          window.sessionStorage.removeItem("lms_google_preferred_role");
+        }
+      });
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      await redirectPromise;
+      if (!active) return;
       setCurrentUser(user);
       if (user) {
         try {
@@ -128,11 +199,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         setUserProfile(null);
       }
-      setLoading(false);
+      if (active) setLoading(false);
     });
 
-    return unsubscribe;
-  }, [fetchProfile]);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [fetchProfile, resolveGoogleUserProfile]);
 
   const login = async (identifier: string, pass: string): Promise<UserProfile | null> => {
     let loginEmail = identifier.trim();
@@ -224,54 +298,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loginWithGoogle = async (preferredRole?: UserRole): Promise<GoogleLoginResult> => {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
-    const cred = await signInWithPopup(auth, provider);
-    const user = cred.user;
 
     try {
-      const userDocRef = doc(db, "users", user.uid);
-      const userDoc = await getDoc(userDocRef);
-
-      if (userDoc.exists()) {
-        const data = userDoc.data() as Omit<UserProfile, "uid">;
-        // Nếu người dùng đã có role lưu trong hệ thống:
-        if (data.role) {
-          const profile: UserProfile = {
-            uid: user.uid,
-            ...data,
-            classIds: Array.isArray(data.classIds) ? data.classIds : [],
-          };
-          setUserProfile(profile);
-          return { profile, needsRoleSelection: false, user };
-        }
-      }
-
-      // Người dùng mới hoặc chưa lưu role:
-      if (preferredRole) {
-        // Nếu caller đã chỉ định rõ role (ví dụ ở trang Đăng ký):
-        const newProfile: UserProfile = {
-          uid: user.uid,
-          name: user.displayName || user.email?.split("@")[0] || "Người dùng Google",
-          email: user.email || "",
-          role: preferredRole,
-          classIds: [],
-        };
-        await setDoc(
-          userDocRef,
-          {
-            ...newProfile,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-        setUserProfile(newProfile);
-        return { profile: newProfile, needsRoleSelection: false, user };
-      } else {
-        // Chưa chọn role -> cần hiện màn hình chọn role!
-        setUserProfile(null);
-        return { profile: null, needsRoleSelection: true, user };
-      }
+      const cred = await signInWithPopup(auth, provider);
+      return await resolveGoogleUserProfile(cred.user, preferredRole);
     } catch (err: any) {
+      const code = err?.code || "";
+      if (
+        code === "auth/popup-blocked" ||
+        code === "auth/operation-not-supported-in-this-environment"
+      ) {
+        if (typeof window !== "undefined") {
+          if (preferredRole) {
+            window.sessionStorage.setItem("lms_google_preferred_role", preferredRole);
+          } else {
+            window.sessionStorage.removeItem("lms_google_preferred_role");
+          }
+        }
+        await signInWithRedirect(auth, provider);
+        return {
+          profile: null,
+          needsRoleSelection: false,
+          user: null,
+          redirecting: true,
+        };
+      }
       console.warn("Lỗi đọc/ghi Firestore users Google login:", err?.message);
       throw err;
     }
