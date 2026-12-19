@@ -1,143 +1,55 @@
-import React, { useEffect, useState, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Navbar } from "../../components/Navbar";
+import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
 import { useAuth } from "../../context/AuthContext";
 import {
   getExams,
-  getClasses,
   getStudentClasses,
-  getClassById,
   getClassStudents,
   getAttemptsByExamId,
+  getStudentJoinRequests,
+  cancelPendingJoinRequest,
+  type StudentJoinRequestItem,
 } from "../../lib/db";
 import type { Exam, ClassRoom, ClassStudent, Attempt } from "../../lib/types";
 import { formatDate } from "../../lib/utils";
-import {
-  BookOpen,
-  PlusCircle,
-  Clock,
-  Layers,
-  Award,
-  ArrowRight,
-  ArrowLeft,
-  CheckCircle2,
-  FileText,
-  Sparkles,
-  Users,
-  GraduationCap,
-  School,
-  Search,
-  ChevronRight,
-  AlertCircle,
-  Check,
-  Filter,
-  User,
-  Eye,
-  RefreshCw,
-  FolderOpen,
-} from "lucide-react";
 
-// Hàm hỗ trợ màu sắc & biểu tượng theo từng môn học
-function getSubjectTheme(subject?: string, name?: string) {
-  const text = `${subject || ""} ${name || ""}`.toLowerCase();
-  if (text.includes("toán")) {
+function getExamScheduleStatus(exam: Exam): {
+  label: string;
+  badgeClass: string;
+  isClosed: boolean;
+} {
+  const now = Date.now();
+  const openTime = exam.openAt
+    ? typeof exam.openAt?.toMillis === "function"
+      ? exam.openAt.toMillis()
+      : new Date(exam.openAt).getTime()
+    : null;
+  const closeTime = exam.closeAt
+    ? typeof exam.closeAt?.toMillis === "function"
+      ? exam.closeAt.toMillis()
+      : new Date(exam.closeAt).getTime()
+    : null;
+
+  if (openTime && now < openTime) {
     return {
-      label: "Toán học",
-      icon: "📐",
-      badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
-      accentBg: "bg-blue-600",
-      lightBg: "bg-blue-50/60",
-      borderHover: "hover:border-blue-300",
+      label: "Sắp mở",
+      badgeClass: "bg-light-warning-container text-on-warning-container",
+      isClosed: false,
     };
   }
-  if (text.includes("lý") || text.includes("vật lí") || text.includes("vật lý")) {
+  if (closeTime && now > closeTime) {
     return {
-      label: "Vật lý",
-      icon: "⚡",
-      badgeClass: "bg-purple-50 text-purple-700 border-purple-200",
-      accentBg: "bg-purple-600",
-      lightBg: "bg-purple-50/60",
-      borderHover: "hover:border-purple-300",
-    };
-  }
-  if (text.includes("hóa")) {
-    return {
-      label: "Hóa học",
-      icon: "🧪",
-      badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
-      accentBg: "bg-emerald-600",
-      lightBg: "bg-emerald-50/60",
-      borderHover: "hover:border-emerald-300",
-    };
-  }
-  if (text.includes("sinh")) {
-    return {
-      label: "Sinh học",
-      icon: "🧬",
-      badgeClass: "bg-green-50 text-green-700 border-green-200",
-      accentBg: "bg-green-600",
-      lightBg: "bg-green-50/60",
-      borderHover: "hover:border-green-300",
-    };
-  }
-  if (text.includes("tin")) {
-    return {
-      label: "Tin học",
-      icon: "💻",
-      badgeClass: "bg-cyan-50 text-cyan-700 border-cyan-200",
-      accentBg: "bg-cyan-600",
-      lightBg: "bg-cyan-50/60",
-      borderHover: "hover:border-cyan-300",
-    };
-  }
-  if (text.includes("văn")) {
-    return {
-      label: "Ngữ văn",
-      icon: "📖",
-      badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
-      accentBg: "bg-amber-600",
-      lightBg: "bg-amber-50/60",
-      borderHover: "hover:border-amber-300",
-    };
-  }
-  if (text.includes("anh") || text.includes("tiếng anh")) {
-    return {
-      label: "Tiếng Anh",
-      icon: "🌐",
-      badgeClass: "bg-pink-50 text-pink-700 border-pink-200",
-      accentBg: "bg-pink-600",
-      lightBg: "bg-pink-50/60",
-      borderHover: "hover:border-pink-300",
-    };
-  }
-  if (text.includes("sử") || text.includes("lịch sử")) {
-    return {
-      label: "Lịch sử",
-      icon: "🏛️",
-      badgeClass: "bg-yellow-50 text-yellow-800 border-yellow-200",
-      accentBg: "bg-yellow-600",
-      lightBg: "bg-yellow-50/60",
-      borderHover: "hover:border-yellow-300",
-    };
-  }
-  if (text.includes("địa")) {
-    return {
-      label: "Địa lý",
-      icon: "🌍",
-      badgeClass: "bg-teal-50 text-teal-700 border-teal-200",
-      accentBg: "bg-teal-600",
-      lightBg: "bg-teal-50/60",
-      borderHover: "hover:border-teal-300",
+      label: "Đã đóng",
+      badgeClass: "bg-light-surface-container text-light-on-surface-variant",
+      isClosed: true,
     };
   }
   return {
-    label: subject || "Bộ môn",
-    icon: "📚",
-    badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
-    accentBg: "bg-indigo-600",
-    lightBg: "bg-indigo-50/60",
-    borderHover: "hover:border-indigo-300",
+    label: "Đang mở",
+    badgeClass: "bg-light-success-container text-on-success-container",
+    isClosed: false,
   };
 }
 
@@ -145,144 +57,138 @@ export default function StudentDashboard() {
   const { userProfile } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // State chính
   const [loading, setLoading] = useState(true);
   const [studentClasses, setStudentClasses] = useState<ClassRoom[]>([]);
-  const [allClasses, setAllClasses] = useState<ClassRoom[]>([]);
+  const [joinRequests, setJoinRequests] = useState<StudentJoinRequestItem[]>([]);
+  const [requestStatusFilter, setRequestStatusFilter] = useState<
+    "all" | "pending" | "approved" | "rejected"
+  >("all");
+  const [cancellingRequestId, setCancellingRequestId] = useState<string | null>(null);
   const [exams, setExams] = useState<Exam[]>([]);
   const [attemptsMap, setAttemptsMap] = useState<Record<string, Attempt[]>>({});
 
-  // Điều hướng xem: tab chính ('classes' | 'exams') hoặc xem chi tiết 1 lớp
+  // URL param sync for class view
   const urlClassId = searchParams.get("classId");
   const [selectedClassId, setSelectedClassId] = useState<string | null>(urlClassId);
-  const [mainTab, setMainTab] = useState<"classes" | "exams">("classes");
 
-  // Bộ lọc bên trong danh sách lớp
+  // Filters for class & exam lists
   const [subjectFilter, setSubjectFilter] = useState<string>("all");
-  const [classSearch, setClassSearch] = useState<string>("");
+  const [classSearch, setClassSearch] = useState("");
+  const [examStatusFilter, setExamStatusFilter] = useState<
+    "all" | "pending" | "completed"
+  >("all");
+  const [examSearch, setExamSearch] = useState("");
 
-  // Bộ lọc bên trong danh sách bài tập
-  const [examStatusFilter, setExamStatusFilter] = useState<string>("all");
-  const [examSearch, setExamSearch] = useState<string>("");
-
-  // Trạng thái bên trong Chi tiết Lớp học
-  const [classActiveTab, setClassActiveTab] = useState<"exams" | "classmates">("exams");
+  // Active class detail state
+  const [classActiveTab, setClassActiveTab] = useState<"exams" | "classmates">(
+    "exams"
+  );
   const [classmates, setClassmates] = useState<ClassStudent[]>([]);
   const [loadingClassmates, setLoadingClassmates] = useState(false);
   const [classmateSearch, setClassmateSearch] = useState("");
 
-  // Đồng bộ URL parameter với selectedClassId
   useEffect(() => {
-    if (urlClassId !== selectedClassId) {
-      setSelectedClassId(urlClassId);
-    }
+    setSelectedClassId(urlClassId);
   }, [urlClassId]);
 
-  // Tải dữ liệu tổng thể
-  useEffect(() => {
-    async function loadData() {
-      if (!userProfile?.uid) return;
-      setLoading(true);
-      try {
-        const studentClassIds = userProfile.classIds || [];
-        const [cList, allCList, eList] = await Promise.all([
-          getStudentClasses(userProfile.uid, userProfile),
-          getClasses(),
-          getExams({ status: "published" }),
-        ]);
+  const loadData = async () => {
+    if (!userProfile) return;
+    setLoading(true);
+    try {
+      const [classes, reqs] = await Promise.all([
+        getStudentClasses(userProfile.uid, userProfile),
+        getStudentJoinRequests(userProfile.uid),
+      ]);
+      setStudentClasses(classes);
+      setJoinRequests(reqs);
 
-        // Lọc các đề thi được giao cho lớp của học sinh (hoặc đề chung cho toàn trường)
-        const relevantExams = eList.filter((e) => {
-          if (!e.classIds || e.classIds.length === 0) return true;
-          return e.classIds.some((cid) => studentClassIds.includes(cid));
+      const allowedClassIds = classes.map((c) => c.id);
+      if (allowedClassIds.length > 0) {
+        const publishedExams = await getExams({
+          status: "published",
+          classIds: allowedClassIds,
         });
+        setExams(publishedExams);
 
-        setStudentClasses(cList);
-        setAllClasses(allCList);
-        setExams(relevantExams);
-
-        // Lấy lịch sử làm bài thật của học sinh này từ Firestore
-        const atts: Record<string, Attempt[]> = {};
-        for (const e of relevantExams) {
-          const eAtts = await getAttemptsByExamId(e.id);
-          atts[e.id] = eAtts.filter((a) => a.studentId === userProfile.uid);
-        }
-        setAttemptsMap(atts);
-      } finally {
-        setLoading(false);
+        const attEntries = await Promise.all(
+          publishedExams.map(async (ex) => {
+            const allAtts = await getAttemptsByExamId(ex.id);
+            const mine = allAtts.filter((a) => a.studentId === userProfile.uid);
+            return [ex.id, mine] as [string, Attempt[]];
+          })
+        );
+        setAttemptsMap(Object.fromEntries(attEntries));
+      } else {
+        setExams([]);
+        setAttemptsMap({});
       }
+    } catch (err) {
+      console.error("Error loading student dashboard:", err);
+    } finally {
+      setLoading(false);
     }
-    loadData();
-  }, [userProfile?.uid, userProfile?.classIds, userProfile?.className]);
+  };
 
-  // Lấy chi tiết lớp đang chọn
+  useEffect(() => {
+    loadData();
+  }, [userProfile?.uid]);
+
+  // Chỉ cho phép truy cập lớp mà user được gán key lớp (studentClasses)
   const activeClass = useMemo(() => {
     if (!selectedClassId) return null;
-    return (
-      studentClasses.find((c) => c.id === selectedClassId) ||
-      allClasses.find((c) => c.id === selectedClassId) ||
-      null
-    );
-  }, [selectedClassId, studentClasses, allClasses]);
+    return studentClasses.find((c) => c.id === selectedClassId) || null;
+  }, [studentClasses, selectedClassId]);
 
-  // Khi chọn một lớp, tải danh sách bạn cùng lớp
   useEffect(() => {
-    async function loadClassRoster() {
-      if (!selectedClassId) {
-        setClassmates([]);
-        return;
-      }
+    if (!activeClass?.id) {
+      setClassmates([]);
+      return;
+    }
+    const loadClassRoster = async () => {
       setLoadingClassmates(true);
       try {
-        const list = await getClassStudents(selectedClassId);
-        setClassmates(list);
+        const roster = await getClassStudents(activeClass.id);
+        setClassmates(
+          roster.filter((s) => !s.status || s.status === "approved")
+        );
       } catch (err) {
-        console.warn("Lỗi tải bạn cùng lớp:", err);
+        console.error("Error loading classmates:", err);
       } finally {
         setLoadingClassmates(false);
       }
-    }
+    };
     loadClassRoster();
-  }, [selectedClassId]);
+  }, [activeClass?.id]);
 
-  // Map tên lớp
-  const classMap = useMemo(() => {
-    const map = new Map<string, string>();
-    allClasses.forEach((c) => map.set(c.id, c.name));
-    return map;
-  }, [allClasses]);
-
-  // Danh sách các môn học độc nhất mà học sinh đang theo học
-  const distinctSubjects = useMemo(() => {
+  const availableSubjects = useMemo(() => {
     const set = new Set<string>();
     studentClasses.forEach((c) => {
-      if (c.subject) set.add(c.subject.trim());
+      if (c.subject) set.add(c.subject);
     });
-    return Array.from(set).sort();
+    return Array.from(set);
   }, [studentClasses]);
 
-  // Lọc danh sách lớp học phần
   const filteredClasses = useMemo(() => {
-    return studentClasses.filter((c) => {
-      const matchSubject =
-        subjectFilter === "all" ||
-        (c.subject && c.subject.toLowerCase() === subjectFilter.toLowerCase());
-      const matchSearch =
-        !classSearch ||
-        c.name.toLowerCase().includes(classSearch.toLowerCase()) ||
-        (c.teacherName && c.teacherName.toLowerCase().includes(classSearch.toLowerCase())) ||
-        (c.subject && c.subject.toLowerCase().includes(classSearch.toLowerCase()));
-      return matchSubject && matchSearch;
+    return studentClasses.filter((cls) => {
+      if (subjectFilter !== "all" && cls.subject !== subjectFilter) {
+        return false;
+      }
+      if (classSearch.trim()) {
+        const q = classSearch.trim().toLowerCase();
+        const matchName = cls.name.toLowerCase().includes(q);
+        const matchTeacher = cls.teacherName?.toLowerCase().includes(q);
+        const matchCode = cls.joinCode?.toLowerCase().includes(q);
+        if (!matchName && !matchTeacher && !matchCode) return false;
+      }
+      return true;
     });
   }, [studentClasses, subjectFilter, classSearch]);
 
-  // Danh sách bài tập thuộc lớp đang chọn (nếu có)
   const activeClassExams = useMemo(() => {
     if (!activeClass) return [];
     return exams.filter((e) => e.classIds && e.classIds.includes(activeClass.id));
   }, [exams, activeClass]);
 
-  // Lọc bài tập theo trạng thái và tìm kiếm
   const getFilteredExams = (examList: Exam[]) => {
     return examList.filter((e) => {
       const studentAtts = attemptsMap[e.id] || [];
@@ -291,8 +197,8 @@ export default function StudentDashboard() {
       if (examStatusFilter === "pending" && hasSubmitted) return false;
       if (examStatusFilter === "completed" && !hasSubmitted) return false;
 
-      if (examSearch) {
-        const q = examSearch.toLowerCase();
+      if (examSearch.trim()) {
+        const q = examSearch.trim().toLowerCase();
         const matchTitle = e.title.toLowerCase().includes(q);
         const matchDesc = e.description && e.description.toLowerCase().includes(q);
         if (!matchTitle && !matchDesc) return false;
@@ -302,22 +208,44 @@ export default function StudentDashboard() {
     });
   };
 
-  // Chọn lớp học để xem bài tập
   const handleSelectClass = (cls: ClassRoom) => {
     setSelectedClassId(cls.id);
     setSearchParams({ classId: cls.id });
     setClassActiveTab("exams");
+    setExamStatusFilter("all");
+    setExamSearch("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Quay lại danh sách lớp học
   const handleBackToClasses = () => {
     setSelectedClassId(null);
     setSearchParams({});
-    setMainTab("classes");
   };
 
-  // Thống kê nhanh của học sinh
+  const handleCancelJoinRequest = async (classId: string) => {
+    if (!userProfile?.uid) return;
+    setCancellingRequestId(classId);
+    try {
+      await cancelPendingJoinRequest(classId, userProfile.uid);
+      const freshReqs = await getStudentJoinRequests(userProfile.uid);
+      setJoinRequests(freshReqs);
+    } catch (err: any) {
+      alert("Lỗi khi hủy yêu cầu: " + (err?.message || "Vui lòng thử lại"));
+    } finally {
+      setCancellingRequestId(null);
+    }
+  };
+
+  const filteredJoinRequests = useMemo(() => {
+    if (requestStatusFilter === "all") return joinRequests;
+    return joinRequests.filter((r) => r.status === requestStatusFilter);
+  }, [joinRequests, requestStatusFilter]);
+
+  const pendingRequestCount = useMemo(
+    () => joinRequests.filter((r) => r.status === "pending").length,
+    [joinRequests]
+  );
+
   const stats = useMemo(() => {
     let completed = 0;
     exams.forEach((e) => {
@@ -333,808 +261,739 @@ export default function StudentDashboard() {
     };
   }, [exams, attemptsMap, studentClasses]);
 
-  return (
-    <ProtectedRoute allowedRole="student">
-      <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
-        <Navbar />
+  const filteredClassmates = useMemo(() => {
+    if (!classmateSearch.trim()) return classmates;
+    const q = classmateSearch.trim().toLowerCase();
+    return classmates.filter(
+      (s) =>
+        s.studentName.toLowerCase().includes(q) ||
+        s.studentCode?.toLowerCase().includes(q) ||
+        s.className?.toLowerCase().includes(q)
+    );
+  }, [classmates, classmateSearch]);
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          {/* Welcome Banner */}
-          <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 rounded-3xl p-6 sm:p-8 text-white shadow-xl shadow-emerald-500/10 mb-8 relative overflow-hidden">
-            <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-              <div className="max-w-2xl">
-                <div className="flex flex-wrap items-center gap-2 mb-3">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-emerald-100 text-xs font-semibold backdrop-blur-xs">
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-200" /> Góc học tập của Học sinh
-                  </span>
-                  {userProfile?.className && (
-                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-950/30 text-emerald-100 text-xs font-semibold border border-white/10">
-                      <School className="w-3.5 h-3.5" /> Lớp: {userProfile.className}
-                    </span>
-                  )}
-                  {userProfile?.studentCode && (
-                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-950/30 text-emerald-100 text-xs font-semibold border border-white/10 font-mono">
-                      Mã HS: {userProfile.studentCode}
-                    </span>
-                  )}
-                </div>
+  const renderExamRow = (exam: Exam) => {
+    const myAtts = attemptsMap[exam.id] || [];
+    const submittedAtts = myAtts.filter((a) => a.status === "submitted");
+    const inProgressAtt = myAtts.find((a) => a.status === "in_progress");
+    const bestScore =
+      submittedAtts.length > 0
+        ? Math.max(...submittedAtts.map((a) => a.score ?? 0))
+        : null;
+    const maxScore =
+      submittedAtts.length > 0
+        ? submittedAtts[0].maxScore ?? exam.totalPoints ?? 10
+        : exam.totalPoints ?? 10;
+    const schedule = getExamScheduleStatus(exam);
+    const hasSubmitted = submittedAtts.length > 0;
+    const canTakeMore =
+      !schedule.isClosed &&
+      (exam.maxAttempts === 0 || submittedAtts.length < exam.maxAttempts);
 
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight mb-2">
-                  Xin chào, {userProfile?.name || "Học sinh"}!
-                </h1>
-                <p className="text-emerald-100 text-sm leading-relaxed">
-                  Xem danh sách các lớp học bộ môn Toán, Lý, Hóa,... bạn đang tham gia. Bấm vào từng lớp để theo dõi bài tập, thời hạn và điểm số của thầy cô.
-                </p>
-              </div>
+    const matchedClasses = studentClasses.filter((c) =>
+      exam.classIds?.includes(c.id)
+    );
 
-              {/* Nút tham gia lớp học */}
-              <div className="flex flex-col sm:flex-row md:flex-col gap-3 shrink-0">
-                <Link
-                  to="/s/join"
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-white text-emerald-800 font-bold text-xs shadow-md shadow-black/10 hover:bg-emerald-50 transition-all hover:scale-102"
-                >
-                  <PlusCircle className="w-4 h-4 text-emerald-600" /> Tham gia lớp học phần mới
-                </Link>
-                <div className="flex items-center justify-between gap-4 px-4 py-2.5 rounded-2xl bg-black/15 backdrop-blur-xs text-xs text-emerald-100 font-semibold border border-white/10">
-                  <span>Lớp tham gia: <strong>{stats.totalClasses}</strong></span>
-                  <span>Bài cần nộp: <strong>{stats.pendingExams}</strong></span>
-                </div>
-              </div>
-            </div>
+    return (
+      <article
+        key={exam.id}
+        className="bg-light-surface-container-lowest border border-light-outline-variant rounded-none p-gutter-md flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md"
+      >
+        <div className="flex flex-col gap-gutter-xs min-w-0">
+          <div className="flex flex-wrap items-center gap-gutter-xs">
+            <span
+              className={`px-gutter-sm py-gutter-xs font-label text-label-sm rounded-none ${schedule.badgeClass}`}
+            >
+              {schedule.label}
+            </span>
+            {hasSubmitted ? (
+              <span className="px-gutter-sm py-gutter-xs bg-light-success-container text-on-success-container font-label text-label-sm rounded-none tabular-nums">
+                {bestScore !== null ? `${bestScore}/${maxScore}đ` : "Đã nộp"}
+              </span>
+            ) : inProgressAtt ? (
+              <span className="px-gutter-sm py-gutter-xs bg-light-warning-container text-on-warning-container font-label text-label-sm rounded-none">
+                Đang làm dở
+              </span>
+            ) : (
+              <span className="px-gutter-sm py-gutter-xs bg-action-add-container text-on-action-add-container font-label text-label-sm rounded-none">
+                Chưa làm
+              </span>
+            )}
+            {matchedClasses.slice(0, 2).map((c) => (
+              <span
+                key={c.id}
+                className="px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface-variant font-label text-label-sm rounded-none"
+              >
+                {c.name}
+              </span>
+            ))}
           </div>
 
-          {/* ===================== VIEW 1: CHI TIẾT MỘT LỚP HỌC (ACTIVE CLASS) ===================== */}
+          <h3 className="font-headline text-headline-sm text-light-on-surface truncate">
+            {exam.title}
+          </h3>
+
+          <div className="flex flex-wrap items-center gap-gutter-md text-light-on-surface-variant font-body text-body-sm tabular-nums">
+            <span>{exam.questionCount || 0} câu</span>
+            <span>{exam.durationMin ? `${exam.durationMin} phút` : "Không giới hạn"}</span>
+            <span>
+              {submittedAtts.length}/{exam.maxAttempts === 0 ? "∞" : exam.maxAttempts} lượt
+            </span>
+            {exam.closeAt && <span>Hạn: {formatDate(exam.closeAt)}</span>}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-gutter-xs shrink-0">
+          {inProgressAtt ? (
+            <Link
+              to={`/s/attempts/${inProgressAtt.id}`}
+              prefetch="intent"
+              className="px-gutter-md py-gutter-xs bg-action-add text-on-action-add font-label text-label-md rounded-none hover:bg-action-add-hover transition-colors duration-state-change"
+            >
+              Tiếp tục
+            </Link>
+          ) : canTakeMore ? (
+            <Link
+              to={`/s/exams/${exam.id}`}
+              prefetch="intent"
+              className="px-gutter-md py-gutter-xs bg-light-primary text-light-on-primary font-label text-label-md rounded-none hover:bg-light-primary-hover transition-colors duration-state-change"
+            >
+              {hasSubmitted ? "Làm lại" : "Làm bài"}
+            </Link>
+          ) : (
+            <Link
+              to={`/s/exams/${exam.id}`}
+              prefetch="intent"
+              className="px-gutter-md py-gutter-xs border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md rounded-none transition-colors duration-state-change"
+            >
+              Kết quả
+            </Link>
+          )}
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <ProtectedRoute allowedRole="student">
+      <AppShell
+        navbarSearch={{
+          value: classSearch,
+          onChange: setClassSearch,
+          placeholder: "Tìm kiếm lớp học, mã lớp...",
+          results: filteredClasses.slice(0, 8).map((cls) => ({
+            id: cls.id,
+            title: cls.name,
+            subtitle: [cls.subject, cls.teacherName].filter(Boolean).join(" • ") || undefined,
+            badge: cls.joinCode,
+            onSelect: () => handleSelectClass(cls),
+          })),
+        }}
+      >
+        <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-gutter-md md:px-gutter-lg py-gutter-lg flex flex-col gap-gutter-lg">
+          {/* Welcome Banner (Matching Teacher Dashboard) */}
+          <section className="bg-light-surface-container-lowest text-light-on-surface p-gutter-lg border border-light-outline-variant rounded-none flex flex-col md:flex-row md:items-center justify-between gap-gutter-md">
+            <div className="flex flex-col gap-gutter-xs">
+              <div className="flex flex-wrap items-center gap-gutter-sm">
+                <span className="font-label text-label-md text-light-on-surface-variant">
+                  Không gian Học sinh
+                  {userProfile?.className ? ` • Lớp ${userProfile.className}` : ""}
+                </span>
+                {userProfile?.studentCode && (
+                  <span className="font-mono text-mono-md px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface rounded-none tabular-nums">
+                    {userProfile.studentCode}
+                  </span>
+                )}
+              </div>
+              <h1 className="font-headline text-headline-lg text-light-on-surface">
+                Xin chào, {userProfile?.name || "Học sinh"}
+              </h1>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-gutter-sm">
+              <Link
+                to="/s/join"
+                className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm bg-action-add text-on-action-add rounded-none hover:bg-action-add-hover transition-colors duration-state-change"
+              >
+                <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                  add
+                </span>
+                <span className="font-label text-label-lg">Tham gia lớp mới</span>
+              </Link>
+            </div>
+          </section>
+
+          {/* 3 Stat Cards (Matching Teacher Dashboard) */}
+          <section className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md items-stretch">
+            <article className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-none p-gutter-lg flex items-center justify-between">
+              <div className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-md text-light-on-surface-variant">
+                  Lớp tham gia
+                </span>
+                <span className="font-headline text-display-lg text-light-on-surface tabular-nums">
+                  {String(stats.totalClasses).padStart(2, "0")}
+                </span>
+              </div>
+              <div className="w-11 h-11 bg-light-primary-container text-light-on-primary-container flex items-center justify-center rounded-none">
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  school
+                </span>
+              </div>
+            </article>
+
+            <article className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-none p-gutter-lg flex items-center justify-between">
+              <div className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-md text-light-on-surface-variant">
+                  Bài cần nộp
+                </span>
+                <span className="font-headline text-display-lg text-light-on-surface tabular-nums">
+                  {String(stats.pendingExams).padStart(2, "0")}
+                </span>
+              </div>
+              <div className="w-11 h-11 bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center rounded-none">
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  description
+                </span>
+              </div>
+            </article>
+
+            <article className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-none p-gutter-lg flex items-center justify-between">
+              <div className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-md text-light-on-surface-variant">
+                  Đã hoàn thành
+                </span>
+                <span className="font-headline text-display-lg text-light-on-surface tabular-nums">
+                  {String(stats.completedExams).padStart(2, "0")}
+                </span>
+              </div>
+              <div className="w-11 h-11 bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center rounded-none">
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  check_circle
+                </span>
+              </div>
+            </article>
+          </section>
+
           {activeClass ? (
-            <div className="space-y-6 animate-fade-in">
-              {/* Thanh điều hướng quay lại & Breadcrumb */}
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-500">
+            /* ===================== VIEW 1: CHI TIẾT MỘT LỚP HỌC (ACTIVE CLASS) ===================== */
+            <div className="flex flex-col gap-gutter-md">
+              {/* Top Breadcrumb Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-gutter-sm bg-light-surface-container-lowest border border-light-outline-variant px-gutter-md py-gutter-sm">
+                <div className="flex items-center gap-gutter-sm text-body-sm">
                   <button
                     type="button"
                     onClick={handleBackToClasses}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors shadow-xs"
+                    className="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-primary hover:underline cursor-pointer"
                   >
-                    <ArrowLeft className="w-4 h-4" /> Danh sách tất cả lớp học
+                    <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                      arrow_back
+                    </span>
+                    Lớp học phần
                   </button>
-                  <ChevronRight className="w-4 h-4 text-slate-300" />
-                  <span className="text-slate-900 font-bold">{activeClass.name}</span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-500">Mã tham gia lớp:</span>
-                  <span className="px-3 py-1 rounded-xl bg-white border border-slate-200 font-mono font-black text-indigo-700 text-xs shadow-xs tracking-wider">
-                    {activeClass.joinCode}
+                  <span className="text-light-outline">/</span>
+                  <span className="font-label text-label-md text-light-on-surface">
+                    {activeClass.name}
                   </span>
                 </div>
+                <span className="font-mono text-mono-md px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface rounded-none">
+                  {activeClass.joinCode}
+                </span>
               </div>
 
-              {/* Banner Chi tiết Lớp học */}
-              {(() => {
-                const theme = getSubjectTheme(activeClass.subject, activeClass.name);
-                return (
-                  <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-xs">
-                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
-                      <div className="space-y-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold border ${theme.badgeClass}`}
-                          >
-                            <span>{theme.icon}</span>
-                            <span>{activeClass.subject || "Chung"}</span>
-                          </span>
-
-                          {activeClass.grade && (
-                            <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                              {activeClass.grade}
-                            </span>
-                          )}
-
-                          <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-50 text-slate-600 border border-slate-200 flex items-center gap-1.5">
-                            <Users className="w-3.5 h-3.5 text-slate-500" />
-                            Sĩ số: {activeClass.studentCount || classmates.length} học sinh
-                          </span>
-                        </div>
-
-                        <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                          {activeClass.name}
-                        </h2>
-
-                        {activeClass.description && (
-                          <p className="text-sm text-slate-600 max-w-3xl leading-relaxed">
-                            {activeClass.description}
-                          </p>
-                        )}
-
-                        <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-500 pt-1">
-                          <span className="flex items-center gap-1.5 text-slate-700">
-                            <GraduationCap className="w-4 h-4 text-indigo-600" />
-                            Giáo viên: <strong>{activeClass.teacherName || "Chưa cập nhật"}</strong>
-                          </span>
-                          <span>•</span>
-                          <span>Đã giao: {activeClassExams.length} bài tập</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Sub-tabs bên trong Lớp học */}
-                    <div className="flex items-center gap-2 border-t border-slate-100 pt-6 mt-6">
-                      <button
-                        type="button"
-                        onClick={() => setClassActiveTab("exams")}
-                        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                          classActiveTab === "exams"
-                            ? "bg-slate-900 text-white shadow-xs"
-                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                        }`}
-                      >
-                        <FileText className="w-4 h-4" />
-                        Bài tập & Đề thi ({activeClassExams.length})
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setClassActiveTab("classmates")}
-                        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                          classActiveTab === "classmates"
-                            ? "bg-slate-900 text-white shadow-xs"
-                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                        }`}
-                      >
-                        <Users className="w-4 h-4" />
-                        Bạn cùng lớp ({classmates.length})
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Nội dung Tab 1: Bài tập của Lớp */}
-              {classActiveTab === "exams" && (
-                <div className="space-y-6">
-                  {/* Bộ lọc bài tập trong lớp */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <h3 className="text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
-                        <FileText className="w-5 h-5 text-indigo-600" />
-                        Danh sách bài tập của lớp
-                      </h3>
-                      <span className="text-xs text-slate-500">
-                        Thực hiện bài kiểm tra theo đúng thời hạn quy định
+              {/* Class Info Card */}
+              <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md flex flex-col md:flex-row md:items-center justify-between gap-gutter-md">
+                <div>
+                  <div className="flex flex-wrap items-center gap-gutter-xs mb-gutter-xs">
+                    {activeClass.subject && (
+                      <span className="px-gutter-sm py-gutter-xs bg-action-add-container text-on-action-add-container text-xs font-bold">
+                        {activeClass.subject}
                       </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {[
-                        { id: "all", label: `Tất cả (${activeClassExams.length})` },
-                        {
-                          id: "pending",
-                          label: `Chưa nộp (${
-                            activeClassExams.filter(
-                              (e) => !attemptsMap[e.id]?.some((a) => a.status === "submitted")
-                            ).length
-                          })`,
-                        },
-                        {
-                          id: "completed",
-                          label: `Đã nộp (${
-                            activeClassExams.filter((e) =>
-                              attemptsMap[e.id]?.some((a) => a.status === "submitted")
-                            ).length
-                          })`,
-                        },
-                      ].map((tab) => (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setExamStatusFilter(tab.id)}
-                          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                            examStatusFilter === tab.id
-                              ? "bg-slate-900 text-white shadow-xs"
-                              : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300"
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
+                    )}
+                    {activeClass.grade && (
+                      <span className="px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface-variant text-xs font-bold">
+                        {activeClass.grade}
+                      </span>
+                    )}
                   </div>
-
-                  {/* Lưới bài tập */}
-                  {(() => {
-                    const filtered = getFilteredExams(activeClassExams);
-                    if (filtered.length === 0) {
-                      return (
-                        <div className="bg-white rounded-3xl p-12 border border-slate-200 text-center text-slate-400 text-sm space-y-3">
-                          <BookOpen className="w-12 h-12 text-slate-300 mx-auto" />
-                          <p className="text-slate-600 font-bold">
-                            {activeClassExams.length === 0
-                              ? "Thầy cô bộ môn chưa giao bài tập nào cho lớp học này."
-                              : "Không có bài tập nào phù hợp với bộ lọc đã chọn."}
-                          </p>
-                          <p className="text-xs text-slate-400">
-                            Hãy thường xuyên quay lại kiểm tra để không bỏ lỡ bài tập mới!
-                          </p>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {filtered.map((exam) => {
-                          const studentAtts = attemptsMap[exam.id] || [];
-                          const latestSubmitted = studentAtts.find((a) => a.status === "submitted");
-                          const hasSubmitted = Boolean(latestSubmitted);
-
-                          return (
-                            <div
-                              key={exam.id}
-                              className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs hover:shadow-md hover:border-slate-300 transition-all flex flex-col justify-between"
-                            >
-                              <div>
-                                <div className="flex items-center justify-between gap-2 mb-3">
-                                  <span
-                                    className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-                                      hasSubmitted
-                                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                        : "bg-indigo-50 text-indigo-700 border border-indigo-200"
-                                    }`}
-                                  >
-                                    {hasSubmitted ? "Đã nộp bài" : "Chưa hoàn thành"}
-                                  </span>
-
-                                  <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
-                                    <Clock className="w-3 h-3 text-slate-400" />
-                                    {exam.durationMin ? `${exam.durationMin} phút` : "Không giới hạn"}
-                                  </span>
-                                </div>
-
-                                <h4 className="font-bold text-slate-900 text-base mb-2 leading-snug line-clamp-2">
-                                  {exam.title}
-                                </h4>
-
-                                {exam.description && (
-                                  <p className="text-xs text-slate-500 line-clamp-2 mb-4">
-                                    {exam.description}
-                                  </p>
-                                )}
-
-                                <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-500 mb-6">
-                                  <span className="flex items-center gap-1">
-                                    <Layers className="w-3.5 h-3.5 text-indigo-500" />
-                                    {exam.questionCount || 0} câu
-                                  </span>
-                                  <span>•</span>
-                                  <span className="flex items-center gap-1">
-                                    <Award className="w-3.5 h-3.5 text-emerald-500" />
-                                    {exam.totalPoints || 0} điểm
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Bottom Action */}
-                              <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-                                {hasSubmitted ? (
-                                  <div className="flex items-center gap-2">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                                    <span className="text-xs font-bold text-slate-800">
-                                      Điểm:{" "}
-                                      <strong className="text-emerald-600 text-sm">
-                                        {latestSubmitted?.score}
-                                      </strong>{" "}
-                                      / {latestSubmitted?.maxScore}
-                                    </span>
-                                  </div>
-                                ) : (
-                                  <span className="text-xs text-slate-400">
-                                    Lượt: {studentAtts.length} / {exam.maxAttempts || 1}
-                                  </span>
-                                )}
-
-                                <Link
-                                  to={`/s/exams/${exam.id}`}
-                                  prefetch="intent"
-                                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white font-bold text-xs shadow-xs transition-colors ${
-                                    hasSubmitted
-                                      ? "bg-slate-800 hover:bg-slate-900"
-                                      : "bg-indigo-600 hover:bg-indigo-700"
-                                  }`}
-                                >
-                                  {hasSubmitted ? "Xem kết quả" : "Làm bài ngay"}{" "}
-                                  <ArrowRight className="w-3 h-3" />
-                                </Link>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
+                  <h2 className="font-headline text-headline-md text-light-on-surface">
+                    {activeClass.name}
+                  </h2>
+                  <p className="text-body-sm text-light-on-surface-variant mt-gutter-xs">
+                    Giáo viên: <strong className="text-light-on-surface">{activeClass.teacherName || "Giáo viên"}</strong>
+                  </p>
                 </div>
-              )}
 
-              {/* Nội dung Tab 2: Danh sách bạn cùng lớp */}
-              {classActiveTab === "classmates" && (
-                <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-xs space-y-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <h3 className="text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
-                        <Users className="w-5 h-5 text-indigo-600" />
-                        Danh sách học sinh trong lớp ({classmates.length})
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        Các bạn cùng học môn {activeClass.subject || activeClass.name} với bạn
-                      </p>
+                <div className="flex items-center gap-gutter-sm">
+                  <div className="px-gutter-md py-gutter-sm bg-light-surface border border-light-outline-variant text-center">
+                    <div className="text-xs text-light-on-surface-variant font-bold uppercase">
+                      Bài tập
                     </div>
-
-                    <div className="relative w-full sm:w-64">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        placeholder="Tìm bạn cùng lớp..."
-                        value={classmateSearch}
-                        onChange={(e) => setClassmateSearch(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
-                      />
+                    <div className="font-mono text-headline-md font-bold tabular-nums text-light-on-surface">
+                      {activeClassExams.length}
                     </div>
                   </div>
+                  <div className="px-gutter-md py-gutter-sm bg-light-surface border border-light-outline-variant text-center">
+                    <div className="text-xs text-light-on-surface-variant font-bold uppercase">
+                      Thành viên
+                    </div>
+                    <div className="font-mono text-headline-md font-bold tabular-nums text-light-on-surface">
+                      {classmates.length}
+                    </div>
+                  </div>
+                </div>
+              </div>
 
-                  {loadingClassmates ? (
-                    <div className="p-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-                      <RefreshCw className="w-4 h-4 animate-spin text-indigo-600" />
-                      Đang tải danh sách học sinh...
+              {/* Sub-tabs inside Active Class */}
+              <div className="bg-light-surface-container-lowest border border-light-outline-variant">
+                <div className="flex border-b border-light-outline-variant">
+                  <button
+                    type="button"
+                    onClick={() => setClassActiveTab("exams")}
+                    className={`px-gutter-md py-gutter-sm font-label text-label-lg border-b-2 transition-colors cursor-pointer flex items-center gap-gutter-xs ${
+                      classActiveTab === "exams"
+                        ? "border-light-primary text-light-on-surface bg-light-surface"
+                        : "border-transparent text-light-on-surface-variant hover:text-light-on-surface"
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                      assignment
+                    </span>
+                    Bài tập lớp ({activeClassExams.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setClassActiveTab("classmates")}
+                    className={`px-gutter-md py-gutter-sm font-label text-label-lg border-b-2 transition-colors cursor-pointer flex items-center gap-gutter-xs ${
+                      classActiveTab === "classmates"
+                        ? "border-light-primary text-light-on-surface bg-light-surface"
+                        : "border-transparent text-light-on-surface-variant hover:text-light-on-surface"
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                      groups
+                    </span>
+                    Thành viên lớp ({classmates.length})
+                  </button>
+                </div>
+
+                <div className="p-gutter-md">
+                  {classActiveTab === "exams" ? (
+                    activeClassExams.length === 0 ? (
+                      <div className="py-10 text-center bg-light-surface border border-light-outline-variant text-body-md text-light-on-surface-variant">
+                        Chưa có bài tập nào
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-gutter-md">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
+                          <div className="flex flex-wrap items-center gap-gutter-xs">
+                            {[
+                              { id: "all", label: `Tất cả (${activeClassExams.length})` },
+                              {
+                                id: "pending",
+                                label: `Chưa làm (${
+                                  activeClassExams.filter(
+                                    (e) =>
+                                      !attemptsMap[e.id]?.some((a) => a.status === "submitted")
+                                  ).length
+                                })`,
+                              },
+                              {
+                                id: "completed",
+                                label: `Đã xong (${
+                                  activeClassExams.filter((e) =>
+                                    attemptsMap[e.id]?.some((a) => a.status === "submitted")
+                                  ).length
+                                })`,
+                              },
+                            ].map((st) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() => setExamStatusFilter(st.id as any)}
+                                className={`px-gutter-sm py-gutter-xs text-xs font-bold rounded-none transition-colors cursor-pointer ${
+                                  examStatusFilter === st.id
+                                    ? "bg-light-primary text-light-on-primary"
+                                    : "bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface"
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="relative w-full sm:w-64">
+                            <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2">
+                              search
+                            </span>
+                            <input
+                              type="text"
+                              value={examSearch}
+                              onChange={(e) => setExamSearch(e.target.value)}
+                              placeholder="Tìm bài tập trong lớp..."
+                              className="w-full h-8 pl-9 pr-3 bg-light-surface border border-light-outline-variant text-xs text-light-on-surface focus:outline-none focus:border-light-primary"
+                            />
+                          </div>
+                        </div>
+
+                        {getFilteredExams(activeClassExams).length === 0 ? (
+                          <div className="py-10 text-center bg-light-surface border border-light-outline-variant text-body-md text-light-on-surface-variant">
+                            Không có bài tập phù hợp
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-gutter-sm">
+                            {getFilteredExams(activeClassExams).map((exam) =>
+                              renderExamRow(exam)
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  ) : loadingClassmates ? (
+                    <div className="py-10 text-center text-body-sm text-light-on-surface-variant">
+                      Đang tải...
                     </div>
                   ) : (
-                    (() => {
-                      const filteredList = classmates.filter(
-                        (c) =>
-                          !classmateSearch ||
-                          c.studentName.toLowerCase().includes(classmateSearch.toLowerCase()) ||
-                          (c.studentCode &&
-                            c.studentCode.toLowerCase().includes(classmateSearch.toLowerCase()))
-                      );
+                    <div className="flex flex-col gap-gutter-md">
+                      <div className="relative max-w-sm">
+                        <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2">
+                          search
+                        </span>
+                        <input
+                          type="text"
+                          value={classmateSearch}
+                          onChange={(e) => setClassmateSearch(e.target.value)}
+                          placeholder="Tìm học sinh..."
+                          className="w-full pl-9 pr-3 py-2 bg-light-surface border border-light-outline-variant text-body-sm text-light-on-surface focus:outline-none focus:border-light-primary"
+                        />
+                      </div>
 
-                      if (filteredList.length === 0) {
-                        return (
-                          <div className="p-8 text-center text-xs text-slate-400">
-                            Không tìm thấy học sinh nào phù hợp.
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left text-xs border-collapse">
-                            <thead>
-                              <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500 font-bold">
-                                <th className="py-3 px-4 w-12 text-center">STT</th>
-                                <th className="py-3 px-4">Mã học sinh</th>
-                                <th className="py-3 px-4">Họ và tên</th>
-                                <th className="py-3 px-4 text-right">Ngày tham gia</th>
+                      <div className="overflow-x-auto border border-light-outline-variant">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="bg-light-surface border-b border-light-outline-variant text-label-sm font-bold uppercase text-light-on-surface-variant">
+                              <th className="py-2.5 px-3">STT</th>
+                              <th className="py-2.5 px-3">Họ và tên</th>
+                              <th className="py-2.5 px-3">Mã HS</th>
+                              <th className="py-2.5 px-3">Lớp HC</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-light-outline-variant text-body-sm">
+                            {filteredClassmates.map((st, idx) => (
+                              <tr
+                                key={st.studentId}
+                                className="hover:bg-light-surface transition-colors"
+                              >
+                                <td className="py-2.5 px-3 font-mono tabular-nums text-light-on-surface-variant">
+                                  {idx + 1}
+                                </td>
+                                <td className="py-2.5 px-3 font-semibold text-light-on-surface">
+                                  {st.studentName}
+                                  {st.studentId === userProfile?.uid && (
+                                    <span className="ml-2 px-1.5 py-0.5 bg-action-add-container text-on-action-add-container text-xs font-bold uppercase">
+                                      Bạn
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 font-mono tabular-nums text-light-on-surface-variant">
+                                  {st.studentCode || "—"}
+                                </td>
+                                <td className="py-2.5 px-3 text-light-on-surface-variant">
+                                  {st.className || "—"}
+                                </td>
                               </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {filteredList.map((stu, index) => {
-                                const isMe = stu.studentId === userProfile?.uid;
-                                return (
-                                  <tr
-                                    key={stu.studentId || index}
-                                    className={`hover:bg-slate-50/80 transition-colors ${
-                                      isMe ? "bg-indigo-50/50 font-bold" : ""
-                                    }`}
-                                  >
-                                    <td className="py-3 px-4 text-center text-slate-400">
-                                      {index + 1}
-                                    </td>
-                                    <td className="py-3 px-4 font-mono font-semibold text-slate-700">
-                                      {stu.studentCode || "-"}
-                                    </td>
-                                    <td className="py-3 px-4 text-slate-900 flex items-center gap-2">
-                                      <span>{stu.studentName}</span>
-                                      {isMe && (
-                                        <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold">
-                                          Bạn
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td className="py-3 px-4 text-right text-slate-400 font-medium">
-                                      {stu.joinedAt ? formatDate(stu.joinedAt) : "-"}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      );
-                    })()
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
                   )}
                 </div>
-              )}
+              </div>
             </div>
           ) : (
-            /* ===================== VIEW 2: TỔNG QUAN TẤT CẢ LỚP HỌC & TẤT CẢ BÀI TẬP ===================== */
-            <div className="space-y-6">
-              {/* Tab chuyển đổi: Lớp học phần vs Tất cả bài tập */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-2 p-1 rounded-2xl bg-slate-200/80 w-fit">
-                  <button
-                    type="button"
-                    onClick={() => setMainTab("classes")}
-                    className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all ${
-                      mainTab === "classes"
-                        ? "bg-white text-slate-900 shadow-sm"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    <FolderOpen className="w-4 h-4 text-indigo-600" />
-                    Lớp học phần của tôi ({studentClasses.length})
-                  </button>
+            /* ===================== VIEW 2: DANH SÁCH LỚP THAM GIA + YÊU CẦU CHỜ DUYỆT ===================== */
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-start">
+              {/* Left 2/3: Danh sách lớp đã tham gia */}
+              <section className="lg:col-span-2 flex flex-col gap-gutter-md">
+                <div className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-sm">
+                  <h2 className="font-headline text-headline-md text-light-on-surface">
+                    Lớp học đã tham gia
+                  </h2>
 
-                  <button
-                    type="button"
-                    onClick={() => setMainTab("exams")}
-                    className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all ${
-                      mainTab === "exams"
-                        ? "bg-white text-slate-900 shadow-sm"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    <FileText className="w-4 h-4 text-emerald-600" />
-                    Tất cả bài tập & Đề thi ({exams.length})
-                  </button>
-                </div>
-
-                {mainTab === "classes" && (
-                  <div className="relative w-full sm:w-64">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      placeholder="Tìm lớp học, giáo viên..."
-                      value={classSearch}
-                      onChange={(e) => setClassSearch(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* ----------------- SUBVIEW: LỚP HỌC PHẦN CỦA TÔI ----------------- */}
-              {mainTab === "classes" && (
-                <div className="space-y-6">
-                  {/* Bộ lọc theo môn học (nếu có nhiều môn học) */}
-                  {distinctSubjects.length > 1 && (
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                      <button
-                        type="button"
-                        onClick={() => setSubjectFilter("all")}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-                          subjectFilter === "all"
-                            ? "bg-slate-900 text-white shadow-xs"
-                            : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300"
-                        }`}
-                      >
-                        Tất cả môn ({studentClasses.length})
-                      </button>
-                      {distinctSubjects.map((sub) => {
-                        const count = studentClasses.filter((c) => c.subject === sub).length;
-                        return (
+                  <div className="flex flex-wrap items-center gap-gutter-xs">
+                    {availableSubjects.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setSubjectFilter("all")}
+                          className={`px-gutter-sm py-gutter-xs text-xs font-bold rounded-none transition-colors cursor-pointer ${
+                            subjectFilter === "all"
+                              ? "bg-light-primary text-light-on-primary"
+                              : "bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface"
+                          }`}
+                        >
+                          Tất cả
+                        </button>
+                        {availableSubjects.map((sub) => (
                           <button
                             key={sub}
                             type="button"
                             onClick={() => setSubjectFilter(sub)}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                            className={`px-gutter-sm py-gutter-xs text-xs font-bold rounded-none transition-colors cursor-pointer ${
                               subjectFilter === sub
-                                ? "bg-indigo-600 text-white shadow-xs"
-                                : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300"
+                                ? "bg-light-primary text-light-on-primary"
+                                : "bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface"
                             }`}
                           >
-                            {sub} ({count})
+                            {sub}
                           </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                        ))}
+                      </>
+                    )}
+                    <span className="font-sans text-label-md text-light-on-surface-variant tabular-nums ml-1">
+                      {filteredClasses.length} lớp
+                    </span>
+                  </div>
+                </div>
 
-                  {/* Lưới các Lớp học */}
-                  {filteredClasses.length === 0 ? (
-                    <div className="bg-white rounded-3xl p-12 border border-slate-200 text-center text-slate-400 text-sm space-y-4">
-                      <GraduationCap className="w-12 h-12 text-slate-300 mx-auto" />
-                      <div className="max-w-md mx-auto">
-                        <h4 className="font-bold text-slate-800 text-base mb-1">
-                          {studentClasses.length === 0
-                            ? "Bạn chưa tham gia lớp học phần nào"
-                            : "Không tìm thấy lớp học phù hợp với từ khóa"}
-                        </h4>
-                        <p className="text-xs text-slate-500 mb-6">
-                          {studentClasses.length === 0
-                            ? "Hãy sử dụng mã mời (6 ký tự) do thầy cô bộ môn cung cấp để tham gia lớp và nhận bài tập."
-                            : "Vui lòng thử tìm kiếm bằng từ khóa hoặc môn học khác."}
-                        </p>
-                        {studentClasses.length === 0 && (
-                          <Link
-                            to="/s/join"
-                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-100 transition-all hover:scale-102"
-                          >
-                            <PlusCircle className="w-4 h-4" /> Tham gia lớp học phần ngay
-                          </Link>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                      {filteredClasses.map((cls) => {
-                        const theme = getSubjectTheme(cls.subject, cls.name);
-                        const clsExams = exams.filter(
-                          (e) => e.classIds && e.classIds.includes(cls.id)
-                        );
-                        const pendingCount = clsExams.filter(
-                          (e) => !attemptsMap[e.id]?.some((a) => a.status === "submitted")
-                        ).length;
+                {classSearch.trim() && (
+                  <div className="flex items-center justify-between gap-2 px-gutter-md py-gutter-xs bg-action-add-container text-on-action-add-container text-xs font-bold">
+                    <span>Kết quả tìm kiếm: "{classSearch}" ({filteredClasses.length} lớp)</span>
+                    <button
+                      type="button"
+                      onClick={() => setClassSearch("")}
+                      className="underline cursor-pointer"
+                    >
+                      Xóa lọc
+                    </button>
+                  </div>
+                )}
 
-                        return (
-                          <div
-                            key={cls.id}
-                            onClick={() => handleSelectClass(cls)}
-                            className={`group bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs hover:shadow-lg transition-all duration-200 cursor-pointer flex flex-col justify-between ${theme.borderHover}`}
-                          >
-                            <div>
-                              {/* Header Card: Môn học & Khối */}
-                              <div className="flex items-center justify-between gap-2 mb-3">
-                                <span
-                                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold border ${theme.badgeClass}`}
-                                >
-                                  <span>{theme.icon}</span>
-                                  <span>{cls.subject || "Chung"}</span>
-                                </span>
+                {loading ? (
+                  <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg text-center font-label text-label-md text-light-on-surface-variant rounded-none">
+                    Đang tải...
+                  </div>
+                ) : filteredClasses.length === 0 ? (
+                  <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-xl text-center space-y-3 rounded-none">
+                    <p className="font-body text-body-md text-light-on-surface-variant">
+                      {studentClasses.length === 0
+                        ? "Bạn chưa tham gia lớp học phần nào"
+                        : "Không tìm thấy lớp học phù hợp"}
+                    </p>
+                    {studentClasses.length === 0 && (
+                      <Link
+                        to="/s/join"
+                        className="inline-flex items-center gap-1.5 h-8 px-3.5 bg-action-add hover:bg-action-add-hover text-on-action-add font-label text-xs font-bold rounded-none"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">add</span>
+                        <span>Tham gia lớp mới</span>
+                      </Link>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-sm">
+                    {filteredClasses.map((cls) => {
+                      const clsExams = exams.filter(
+                        (e) => e.classIds && e.classIds.includes(cls.id)
+                      );
+                      const pendingCount = clsExams.filter(
+                        (e) =>
+                          !attemptsMap[e.id]?.some((a) => a.status === "submitted")
+                      ).length;
 
+                      return (
+                        <button
+                          key={cls.id}
+                          type="button"
+                          onClick={() => handleSelectClass(cls)}
+                          className="w-full text-left bg-light-surface-container-lowest border border-light-outline-variant rounded-none p-gutter-md flex flex-col justify-between gap-gutter-sm hover:border-light-primary transition-colors duration-state-change cursor-pointer group"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1 min-w-0">
+                                {cls.subject && (
+                                  <span className="px-1.5 py-0.5 bg-action-add-container text-on-action-add-container text-xs font-bold">
+                                    {cls.subject}
+                                  </span>
+                                )}
                                 {cls.grade && (
-                                  <span className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                                  <span className="px-1.5 py-0.5 bg-light-surface-container-low text-light-on-surface-variant text-xs font-bold">
                                     {cls.grade}
                                   </span>
                                 )}
                               </div>
-
-                              {/* Tên lớp */}
-                              <h3 className="font-black text-slate-900 text-lg mb-2 group-hover:text-indigo-600 transition-colors leading-snug">
-                                {cls.name}
-                              </h3>
-
-                              {/* Giáo viên */}
-                              <p className="text-xs text-slate-500 flex items-center gap-1.5 mb-4 font-medium">
-                                <GraduationCap className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                                <span>Thầy/Cô: <strong>{cls.teacherName || "Chưa cập nhật"}</strong></span>
-                              </p>
-
-                              {cls.description && (
-                                <p className="text-xs text-slate-500 line-clamp-2 mb-4 leading-relaxed">
-                                  {cls.description}
-                                </p>
-                              )}
-
-                              {/* Thông số lớp */}
-                              <div className="flex items-center gap-3 text-xs font-semibold text-slate-500 mb-6 bg-slate-50/80 p-3 rounded-2xl border border-slate-100">
-                                <span className="flex items-center gap-1.5">
-                                  <Users className="w-3.5 h-3.5 text-slate-400" />
-                                  {cls.studentCount || 0} học sinh
-                                </span>
-                                <span>•</span>
-                                <span className="flex items-center gap-1.5">
-                                  <FileText className="w-3.5 h-3.5 text-slate-400" />
-                                  {clsExams.length} bài tập
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Bottom Card Action */}
-                            <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-                              {pendingCount > 0 ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 text-[11px] font-bold border border-amber-200">
-                                  <Clock className="w-3 h-3 text-amber-600" /> Có {pendingCount} bài chưa nộp
-                                </span>
-                              ) : clsExams.length > 0 ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200">
-                                  <Check className="w-3 h-3 text-emerald-600" /> Đã hoàn thành tất cả
-                                </span>
-                              ) : (
-                                <span className="text-[11px] text-slate-400">Chưa có bài tập</span>
-                              )}
-
-                              <span className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 group-hover:translate-x-1 transition-transform">
-                                Vào lớp <ArrowRight className="w-3.5 h-3.5" />
+                              <span className="font-mono text-mono-md px-1.5 py-0.5 bg-light-surface text-light-on-surface border border-light-outline-variant shrink-0">
+                                {cls.joinCode}
                               </span>
                             </div>
+
+                            <h3 className="font-headline text-headline-md font-bold text-light-on-surface group-hover:text-action-add transition-colors line-clamp-1">
+                              {cls.name}
+                            </h3>
+
+                            <p className="font-body text-body-sm text-light-on-surface-variant truncate">
+                              Giáo viên: {cls.teacherName || "Giáo viên"}
+                            </p>
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
 
-              {/* ----------------- SUBVIEW: TẤT CẢ BÀI TẬP & ĐỀ THI ----------------- */}
-              {mainTab === "exams" && (
-                <div className="space-y-6">
-                  {/* Header & Bộ lọc */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <h3 className="text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
-                        <FileText className="w-5 h-5 text-emerald-600" />
-                        Tất cả bài tập từ các lớp
-                      </h3>
-                      <span className="text-xs text-slate-500">
-                        Tìm thấy {getFilteredExams(exams).length} bài tập khả dụng
-                      </span>
-                    </div>
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-light-outline-variant w-full">
+                            <div className="flex items-center gap-2 font-sans text-xs font-semibold tabular-nums">
+                              <span className="text-light-on-surface">
+                                {clsExams.length} bài tập
+                              </span>
+                              {pendingCount > 0 ? (
+                                <span className="px-1.5 py-0.5 bg-light-warning-container text-on-warning-container font-bold">
+                                  {pendingCount} chưa làm
+                                </span>
+                              ) : clsExams.length > 0 ? (
+                                <span className="px-1.5 py-0.5 bg-light-success-container text-on-success-container font-bold">
+                                  Đã hoàn thành
+                                </span>
+                              ) : null}
+                            </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 text-xs font-bold text-action-add shrink-0">
+                              <span>Vào lớp</span>
+                              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                arrow_forward
+                              </span>
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Right 1/3: Yêu cầu tham gia lớp & Trạng thái */}
+              <div className="flex flex-col gap-gutter-lg">
+                {/* Component Lớp đã gửi yêu cầu chờ duyệt & Trạng thái */}
+                <section className="flex flex-col gap-gutter-md">
+                  <div className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-sm">
+                    <h2 className="font-headline text-headline-md text-light-on-surface">
+                      Yêu cầu tham gia lớp
+                    </h2>
+                    <span className="font-sans text-label-md text-light-on-surface-variant tabular-nums">
+                      {pendingRequestCount} chờ duyệt
+                    </span>
+                  </div>
+
+                  {joinRequests.length > 0 && (
+                    <div className="flex flex-wrap gap-gutter-xs">
                       {[
-                        { id: "all", label: `Tất cả (${exams.length})` },
-                        {
-                          id: "pending",
-                          label: `Chưa nộp (${
-                            exams.filter(
-                              (e) => !attemptsMap[e.id]?.some((a) => a.status === "submitted")
-                            ).length
-                          })`,
-                        },
-                        {
-                          id: "completed",
-                          label: `Đã hoàn thành (${
-                            exams.filter((e) =>
-                              attemptsMap[e.id]?.some((a) => a.status === "submitted")
-                            ).length
-                          })`,
-                        },
+                        { id: "all", label: "Tất cả" },
+                        { id: "pending", label: "Chờ duyệt" },
+                        { id: "approved", label: "Đã duyệt" },
+                        { id: "rejected", label: "Từ chối" },
                       ].map((tab) => (
                         <button
                           key={tab.id}
                           type="button"
-                          onClick={() => setExamStatusFilter(tab.id)}
-                          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                            examStatusFilter === tab.id
-                              ? "bg-slate-900 text-white shadow-xs"
-                              : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300"
+                          onClick={() => setRequestStatusFilter(tab.id as any)}
+                          className={`px-gutter-sm py-gutter-xs text-xs font-bold cursor-pointer ${
+                            requestStatusFilter === tab.id
+                              ? "bg-light-primary text-light-on-primary"
+                              : "bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface"
                           }`}
                         >
                           {tab.label}
                         </button>
                       ))}
                     </div>
-                  </div>
+                  )}
 
-                  {/* Lưới tất cả đề thi */}
-                  {(() => {
-                    const filtered = getFilteredExams(exams);
-                    if (filtered.length === 0) {
-                      return (
-                        <div className="bg-white rounded-3xl p-12 border border-slate-200 text-center text-slate-400 text-sm space-y-3">
-                          <BookOpen className="w-12 h-12 text-slate-300 mx-auto" />
-                          <p>Hiện tại bạn không có bài tập nào cần làm.</p>
-                          <Link
-                            to="/s/join"
-                            className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-800"
+                  {filteredJoinRequests.length === 0 ? (
+                    <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md flex items-center justify-between gap-gutter-sm rounded-none">
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        Chưa có yêu cầu nào
+                      </span>
+                      <Link
+                        to="/s/join"
+                        className="font-label text-label-md text-action-add hover:underline shrink-0"
+                      >
+                        Nhập mã lớp
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-gutter-sm">
+                      {filteredJoinRequests.map((req) => {
+                        const statusMeta =
+                          req.status === "pending"
+                            ? {
+                                label: "Chờ duyệt",
+                                badgeClass:
+                                  "bg-light-warning-container text-on-warning-container",
+                              }
+                            : req.status === "approved"
+                            ? {
+                                label: "Đã duyệt",
+                                badgeClass:
+                                  "bg-light-success-container text-on-success-container",
+                              }
+                            : {
+                                label: "Từ chối",
+                                badgeClass:
+                                  "bg-light-error-container text-on-error-container",
+                              };
+
+                        return (
+                          <article
+                            key={req.classId}
+                            className="bg-light-surface-container-lowest border border-light-outline-variant rounded-none p-gutter-md flex flex-col gap-gutter-xs"
                           >
-                            Nhập mã để vào thêm lớp học <ArrowRight className="w-3.5 h-3.5" />
-                          </Link>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {filtered.map((exam) => {
-                          const studentAtts = attemptsMap[exam.id] || [];
-                          const latestSubmitted = studentAtts.find((a) => a.status === "submitted");
-                          const hasSubmitted = Boolean(latestSubmitted);
-
-                          // Tên lớp giao bài tập này
-                          const assignedClassNames = (exam.classIds || [])
-                            .map((cid) => classMap.get(cid))
-                            .filter(Boolean);
-
-                          return (
-                            <div
-                              key={exam.id}
-                              className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs hover:shadow-md hover:border-slate-300 transition-all flex flex-col justify-between"
-                            >
-                              <div>
-                                <div className="flex items-center justify-between gap-2 mb-3">
-                                  <span
-                                    className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-                                      hasSubmitted
-                                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                        : "bg-indigo-50 text-indigo-700 border border-indigo-200"
-                                    }`}
-                                  >
-                                    {hasSubmitted ? "Đã nộp bài" : "Chưa hoàn thành"}
-                                  </span>
-
-                                  <span className="text-[11px] font-semibold text-slate-400">
-                                    {exam.durationMin ? `${exam.durationMin} phút` : "Không giới hạn"}
-                                  </span>
-                                </div>
-
-                                <h3 className="font-bold text-slate-900 text-base mb-2 leading-snug">
-                                  {exam.title}
+                            <div className="flex items-start justify-between gap-gutter-sm">
+                              <div className="min-w-0">
+                                <h3 className="font-label text-label-lg text-light-on-surface truncate">
+                                  {req.className}
                                 </h3>
-
-                                {/* Tag lớp học giao bài */}
-                                {assignedClassNames.length > 0 && (
-                                  <div className="flex flex-wrap items-center gap-1.5 mb-3">
-                                    {assignedClassNames.map((name, i) => (
-                                      <span
-                                        key={i}
-                                        className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 text-[10px] font-bold"
-                                      >
-                                        Lớp: {name}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-
-                                {exam.description && (
-                                  <p className="text-xs text-slate-500 line-clamp-2 mb-4">
-                                    {exam.description}
-                                  </p>
-                                )}
-
-                                <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-500 mb-6">
-                                  <span className="flex items-center gap-1">
-                                    <Layers className="w-3.5 h-3.5 text-indigo-500" />
-                                    {exam.questionCount || 0} câu
-                                  </span>
-                                  <span>•</span>
-                                  <span className="flex items-center gap-1">
-                                    <Award className="w-3.5 h-3.5 text-emerald-500" />
-                                    {exam.totalPoints || 0} điểm
-                                  </span>
-                                </div>
+                                <p className="font-body text-body-sm text-light-on-surface-variant truncate tabular-nums">
+                                  {req.teacherName}
+                                  {req.requestedAt ? ` • ${formatDate(req.requestedAt)}` : ""}
+                                </p>
                               </div>
-
-                              {/* Bottom Action */}
-                              <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-                                {hasSubmitted ? (
-                                  <div className="flex items-center gap-2">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                                    <span className="text-xs font-bold text-slate-800">
-                                      Điểm:{" "}
-                                      <strong className="text-emerald-600 text-sm">
-                                        {latestSubmitted?.score}
-                                      </strong>{" "}
-                                      / {latestSubmitted?.maxScore}
-                                    </span>
-                                  </div>
-                                ) : (
-                                  <span className="text-xs text-slate-400">
-                                    Lượt làm: {studentAtts.length} / {exam.maxAttempts || 1}
-                                  </span>
-                                )}
-
-                                <Link
-                                  to={`/s/exams/${exam.id}`}
-                                  prefetch="intent"
-                                  className={`inline-flex items-center gap-1 px-4 py-2 rounded-xl text-white font-bold text-xs shadow-xs transition-colors ${
-                                    hasSubmitted
-                                      ? "bg-slate-800 hover:bg-slate-900"
-                                      : "bg-indigo-600 hover:bg-indigo-700"
-                                  }`}
-                                >
-                                  {hasSubmitted ? "Xem kết quả" : "Làm bài ngay"}{" "}
-                                  <ArrowRight className="w-3 h-3" />
-                                </Link>
-                              </div>
+                              {req.joinCode && (
+                                <span className="font-mono text-mono-md px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface rounded-none shrink-0">
+                                  {req.joinCode}
+                                </span>
+                              )}
                             </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
+
+                            <div className="flex items-center justify-between gap-gutter-sm pt-1 border-t border-light-outline-variant">
+                              <span
+                                className={`px-gutter-sm py-gutter-xs font-label text-label-sm rounded-none ${statusMeta.badgeClass}`}
+                              >
+                                {statusMeta.label}
+                              </span>
+
+                              {req.status === "pending" && (
+                                <button
+                                  type="button"
+                                  disabled={cancellingRequestId === req.classId}
+                                  onClick={() => handleCancelJoinRequest(req.classId)}
+                                  className="px-gutter-sm py-gutter-xs border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container hover:text-on-error-container hover:border-light-error text-light-on-surface-variant font-label text-label-sm rounded-none transition-colors disabled:opacity-50 cursor-pointer"
+                                >
+                                  {cancellingRequestId === req.classId ? "Đang hủy..." : "Hủy yêu cầu"}
+                                </button>
+                              )}
+
+                              {req.status === "rejected" && req.rejectionReason && (
+                                <span className="font-body text-body-sm text-light-error truncate">
+                                  {req.rejectionReason}
+                                </span>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
             </div>
           )}
         </main>
-      </div>
+      </AppShell>
     </ProtectedRoute>
   );
 }

@@ -72,58 +72,64 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-light-surface text-light-on-surface flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-body">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="inline-flex w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-500 items-center justify-center text-white shadow-xl shadow-indigo-500/20 mb-3">
-          <GraduationCap className="w-8 h-8" />
+        <div className="inline-flex w-12 h-12 bg-slate-900 items-center justify-center text-white mb-3">
+          <span className="material-symbols-outlined text-[26px]">fact_check</span>
         </div>
-        <h2 className="text-2xl font-black text-white tracking-tight">Tạo tài khoản mới</h2>
-        <p className="mt-1 text-xs text-indigo-200">
-          Đăng ký để bắt đầu làm bài hoặc tạo đề trắc nghiệm
+        <h2 className="font-headline text-display-lg font-bold text-light-on-surface tracking-tight">
+          Tạo tài khoản mới
+        </h2>
+        <p className="mt-1 text-body-sm text-light-on-surface-variant">
+          Đăng ký tài khoản LMS
         </p>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
-        <div className="bg-white/95 backdrop-blur-md py-8 px-6 shadow-2xl rounded-3xl sm:px-10 border border-white/20">
+      <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
+        <div className="bg-light-surface-container-lowest py-gutter-lg px-gutter-md sm:px-gutter-lg border border-light-outline-variant">
           {/* LỰA CHỌN VAI TRÒ TRƯỚC TIÊN */}
           <div className="mb-5">
-            <label className="block text-xs font-bold text-slate-700 mb-2">
-              Bạn tham gia hệ thống với vai trò nào?
+            <label className="block text-label-md font-bold text-light-on-surface mb-2">
+              Vai trò
             </label>
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => setRole("student")}
-                className={`p-3 rounded-2xl border text-left transition-all ${
+                className={`p-3 border text-left transition-colors cursor-pointer ${
                   role === "student"
-                    ? "bg-emerald-50 border-emerald-500 text-emerald-950 ring-2 ring-emerald-500/20 shadow-xs"
-                    : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
+                    ? "bg-light-success-container border-light-success text-on-success-container"
+                    : "bg-light-surface border-light-outline-variant text-light-on-surface-variant hover:border-light-primary"
                 }`}
               >
-                <div className="flex items-center gap-2 mb-1">
-                  <UserCheck className={`w-4 h-4 ${role === "student" ? "text-emerald-600" : "text-slate-400"}`} />
-                  <span className="font-bold text-xs">Học sinh</span>
+                <div className="flex items-center gap-2 mb-0.5">
+                  <span className={`material-symbols-outlined text-[18px] ${role === "student" ? "text-light-success" : "text-light-on-surface-variant"}`}>
+                    school
+                  </span>
+                  <span className="font-bold text-xs text-light-on-surface">Học sinh</span>
                 </div>
-                <span className="text-[10px] text-slate-500 block leading-tight">
-                  Làm bài thi, xem kết quả và nộp bài
+                <span className="text-xs opacity-80 block">
+                  Làm bài &amp; xem điểm
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setRole("teacher")}
-                className={`p-3 rounded-2xl border text-left transition-all ${
+                className={`p-3 border text-left transition-colors cursor-pointer ${
                   role === "teacher"
-                    ? "bg-indigo-50 border-indigo-500 text-indigo-950 ring-2 ring-indigo-500/20 shadow-xs"
-                    : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
+                    ? "bg-action-add-container border-action-add text-on-action-add-container"
+                    : "bg-light-surface border-light-outline-variant text-light-on-surface-variant hover:border-light-primary"
                 }`}
               >
-                <div className="flex items-center gap-2 mb-1">
-                  <BookOpen className={`w-4 h-4 ${role === "teacher" ? "text-indigo-600" : "text-slate-400"}`} />
-                  <span className="font-bold text-xs">Giáo viên</span>
+                <div className="flex items-center gap-2 mb-0.5">
+                  <span className={`material-symbols-outlined text-[18px] ${role === "teacher" ? "text-action-add" : "text-light-on-surface-variant"}`}>
+                    menu_book
+                  </span>
+                  <span className="font-bold text-xs text-light-on-surface">Giáo viên</span>
                 </div>
-                <span className="text-[10px] text-slate-500 block leading-tight">
-                  Tạo lớp, tạo đề, import câu hỏi & chấm điểm
+                <span className="text-xs opacity-80 block">
+                  Tạo lớp &amp; ra đề
                 </span>
               </button>
             </div>
@@ -134,7 +140,7 @@ export default function RegisterPage() {
             type="button"
             disabled={googleLoading}
             onClick={handleGoogleRegister}
-            className="w-full py-3 px-4 rounded-2xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-3 hover:border-slate-400 hover:shadow-md disabled:opacity-60 mb-5"
+            className="w-full py-2.5 px-4 bg-light-surface hover:bg-light-surface-container border border-light-outline-variant text-light-on-surface font-bold text-sm transition-colors flex items-center justify-center gap-3 disabled:opacity-60 mb-5 cursor-pointer"
           >
             <GoogleIcon />
             <span>
@@ -147,49 +153,49 @@ export default function RegisterPage() {
           {/* Dòng phân cách */}
           <div className="relative mb-5">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200" />
+              <div className="w-full border-t border-light-outline-variant" />
             </div>
             <div className="relative flex justify-center text-xs">
-              <span className="px-3 bg-white text-slate-400 font-semibold uppercase tracking-wider">
+              <span className="px-3 bg-light-surface-container-lowest text-light-on-surface-variant font-bold uppercase tracking-wider text-xs">
                 hoặc điền thông tin
               </span>
             </div>
           </div>
 
           {error && (
-            <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="mb-4 p-3 bg-light-error-container text-on-error-container text-xs flex items-start gap-2 font-semibold">
+              <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
               <span className="leading-relaxed">{error}</span>
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Họ và tên</label>
+              <label className="block text-label-md font-bold text-light-on-surface mb-1">Họ và tên</label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ví dụ: Nguyễn Văn An"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
+                className="w-full px-3.5 py-2 border border-light-outline-variant text-body-sm focus:outline-none focus:border-light-primary bg-light-surface"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Địa chỉ Email</label>
+              <label className="block text-label-md font-bold text-light-on-surface mb-1">Địa chỉ Email</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="email@example.com"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
+                className="w-full px-3.5 py-2 border border-light-outline-variant text-body-sm focus:outline-none focus:border-light-primary bg-light-surface"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Mật khẩu</label>
+              <label className="block text-label-md font-bold text-light-on-surface mb-1">Mật khẩu</label>
               <div className="relative">
                 <input
                   type={showPassword ? "text" : "password"}
@@ -197,14 +203,16 @@ export default function RegisterPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Tối thiểu 6 ký tự"
-                  className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
+                  className="w-full px-3.5 py-2 pr-10 border border-light-outline-variant text-body-sm focus:outline-none focus:border-light-primary bg-light-surface"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-light-on-surface-variant hover:text-light-on-surface p-1 cursor-pointer"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  <span className="material-symbols-outlined text-[18px]">
+                    {showPassword ? "visibility_off" : "visibility"}
+                  </span>
                 </button>
               </div>
             </div>
@@ -212,16 +220,16 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-lg shadow-indigo-500/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50 mt-2"
+              className="w-full py-2.5 px-4 bg-action-add hover:bg-action-add-hover text-on-action-add font-bold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 mt-2 cursor-pointer"
             >
-              <UserPlus className="w-4 h-4" />
+              <span className="material-symbols-outlined text-[18px]">person_add</span>
               {loading ? "Đang tạo tài khoản..." : "Hoàn tất đăng ký"}
             </button>
           </form>
 
-          <div className="mt-6 text-center text-xs text-slate-500">
+          <div className="mt-6 pt-4 border-t border-light-outline-variant text-center text-xs text-light-on-surface-variant">
             Đã có tài khoản?{" "}
-            <Link to="/login" className="font-bold text-indigo-600 hover:text-indigo-800">
+            <Link to="/login" className="font-bold text-action-add hover:underline">
               Đăng nhập ngay
             </Link>
           </div>

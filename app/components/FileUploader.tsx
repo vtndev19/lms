@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { Upload, AlertCircle, CheckCircle2 } from "lucide-react";
 import { formatFileSize } from "../lib/utils";
 
 interface FileUploaderProps {
@@ -19,17 +18,15 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ onUpload, maxSizeMB 
     setError(null);
     setSuccess(null);
 
-    // Kiểm tra dung lượng
     const maxSizeBytes = maxSizeMB * 1024 * 1024;
     if (file.size > maxSizeBytes) {
-      setError(`Dung lượng file (${formatFileSize(file.size)}) vượt quá giới hạn tối đa ${maxSizeMB} MB`);
+      setError(`Dung lượng file (${formatFileSize(file.size)}) vượt quá ${maxSizeMB} MB`);
       return;
     }
 
-    // Kiểm tra định dạng
     const ext = "." + file.name.split(".").pop()?.toLowerCase();
     if (!allowedExtensions.includes(ext)) {
-      setError(`Định dạng file không được hỗ trợ. Chỉ chấp nhận: PDF, Word, Excel, ảnh (PNG, JPG)`);
+      setError(`Định dạng không hỗ trợ: PDF, Word, Excel, PNG, JPG`);
       return;
     }
 
@@ -38,7 +35,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ onUpload, maxSizeMB 
       await onUpload(file);
       setSuccess(`Tải lên thành công: ${file.name}`);
     } catch (err: any) {
-      setError("Lỗi khi tải lên file: " + (err.message || "Không xác định"));
+      setError("Lỗi tải lên: " + (err.message || "Không xác định"));
     } finally {
       setUploading(false);
     }
@@ -61,7 +58,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ onUpload, maxSizeMB 
   };
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-gutter-sm">
       <label
         onDragOver={(e) => {
           e.preventDefault();
@@ -69,10 +66,10 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ onUpload, maxSizeMB 
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`border-2 border-dashed rounded-2xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+        className={`border border-dashed p-gutter-lg flex flex-col items-center justify-center text-center cursor-pointer rounded-none transition-colors duration-state-change ${
           isDragging
-            ? "border-indigo-600 bg-indigo-50/50"
-            : "border-slate-300 hover:border-indigo-400 bg-slate-50/50"
+            ? "border-action-add bg-action-add-container"
+            : "border-light-outline bg-light-surface hover:bg-light-surface-container-low"
         } ${uploading ? "opacity-50 pointer-events-none" : ""}`}
       >
         <input
@@ -82,27 +79,31 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ onUpload, maxSizeMB 
           disabled={uploading}
           className="hidden"
         />
-        <div className="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-2.5">
-          <Upload className="w-6 h-6" />
-        </div>
-        <span className="font-bold text-sm text-slate-800 mb-1">
-          {uploading ? "Đang tải lên file..." : "Chọn file hoặc kéo thả tài liệu vào đây"}
+        <span className="material-symbols-outlined text-headline-lg text-light-primary mb-gutter-xs" aria-hidden="true">
+          upload_file
         </span>
-        <span className="text-xs text-slate-400">
-          PDF, Word, Excel hoặc Ảnh (Tối đa {maxSizeMB} MB)
+        <span className="font-label text-label-lg text-light-on-surface">
+          {uploading ? "Đang tải lên..." : "Chọn file hoặc kéo thả tài liệu"}
+        </span>
+        <span className="font-body text-body-sm text-light-on-surface-variant">
+          PDF, Word, Excel, Ảnh (Tối đa {maxSizeMB} MB)
         </span>
       </label>
 
       {error && (
-        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+        <div className="p-gutter-sm bg-light-error-container text-light-on-error-container font-body text-body-sm flex items-center gap-gutter-xs rounded-none">
+          <span className="material-symbols-outlined text-headline-sm shrink-0" aria-hidden="true">
+            error
+          </span>
           <span>{error}</span>
         </div>
       )}
 
       {success && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+        <div className="p-gutter-sm bg-light-success-container text-light-on-success-container font-body text-body-sm flex items-center gap-gutter-xs rounded-none">
+          <span className="material-symbols-outlined text-headline-sm shrink-0" aria-hidden="true">
+            check_circle
+          </span>
           <span>{success}</span>
         </div>
       )}

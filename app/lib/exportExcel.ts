@@ -1,5 +1,5 @@
 import type { Attempt, UserProfile, StudentImportItem } from "./types";
-import { formatDate, formatDobToPassword } from "./utils";
+import { formatDate, formatDobToPassword, parseCsvString } from "./utils";
 
 export async function exportResultsToExcel(examTitle: string, attempts: Attempt[]) {
   const XLSX = await import("xlsx");
@@ -280,13 +280,28 @@ export async function exportStudentAccountsToExcel(students: UserProfile[]) {
  * Đọc và chuẩn hóa dữ liệu từ file Excel hoặc CSV được tải lên
  */
 export async function parseStudentFile(file: File): Promise<StudentImportItem[]> {
-  const XLSX = await import("xlsx");
-  const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, { type: "array" });
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) throw new Error("File không chứa trang dữ liệu nào.");
-  const sheet = workbook.Sheets[sheetName];
-  const rawRows: Record<string, any>[] = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+  let rawRows: Record<string, any>[] = [];
+
+  const isCsv =
+    file.name.toLowerCase().endsWith(".csv") ||
+    file.type.toLowerCase().includes("csv");
+
+  if (isCsv) {
+    // Đọc UTF-8 trực tiếp để giữ nguyên tiếng Việt có dấu và định dạng ngày sinh dd/MM/yyyy
+    const rawText = (await file.text()).replace(/^\uFEFF/, "");
+    rawRows = parseCsvString(rawText);
+    if (rawRows.length === 0) {
+      throw new Error("File CSV không có dữ liệu hoặc thiếu dòng tiêu đề.");
+    }
+  } else {
+    const XLSX = await import("xlsx");
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: "array" });
+    const sheetName = workbook.SheetNames[0];
+    if (!sheetName) throw new Error("File không chứa trang dữ liệu nào.");
+    const sheet = workbook.Sheets[sheetName];
+    rawRows = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+  }
 
   const normalizeKey = (key: string): string => {
     return key
@@ -294,6 +309,7 @@ export async function parseStudentFile(file: File): Promise<StudentImportItem[]>
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
       .replace(/[^a-z0-9]/g, "");
   };
 
@@ -309,14 +325,18 @@ export async function parseStudentFile(file: File): Promise<StudentImportItem[]>
     const name =
       item["hovaten"] ||
       item["hoten"] ||
+      item["tenhocsinh"] ||
+      item["tenhs"] ||
       item["ten"] ||
       item["name"] ||
       item["fullname"] ||
+      item["studentname"] ||
       "";
 
     const studentCode =
       item["mahocsinh"] ||
       item["mahs"] ||
+      item["mshs"] ||
       item["masv"] ||
       item["code"] ||
       item["studentcode"] ||
@@ -325,9 +345,11 @@ export async function parseStudentFile(file: File): Promise<StudentImportItem[]>
 
     let dob =
       item["ngaysinh"] ||
+      item["ngaythangnamsinh"] ||
       item["ns"] ||
       item["dob"] ||
       item["birthdate"] ||
+      item["birthday"] ||
       "";
 
     // Trường hợp Excel lưu ngày sinh dạng serial number (vd: 39675)
@@ -345,6 +367,7 @@ export async function parseStudentFile(file: File): Promise<StudentImportItem[]>
     const className =
       item["lop"] ||
       item["lophoc"] ||
+      item["lophanhchinh"] ||
       item["class"] ||
       item["classname"] ||
       "";
@@ -367,6 +390,12 @@ export async function parseStudentFile(file: File): Promise<StudentImportItem[]>
       item["mail"] ||
       "";
 
+    const username =
+      item["username"] ||
+      item["tendangnhap"] ||
+      item["taikhoan"] ||
+      "";
+
     if (name || studentCode) {
       results.push({
         name,
@@ -376,6 +405,7 @@ export async function parseStudentFile(file: File): Promise<StudentImportItem[]>
         gender,
         phone,
         email,
+        ...(username ? { username } : {}),
       });
     }
   }

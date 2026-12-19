@@ -2,7 +2,6 @@ import React from "react";
 import { Link, Navigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import type { UserRole } from "../lib/types";
-import { AlertCircle, BookOpen } from "lucide-react";
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -14,10 +13,10 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-sm font-medium text-slate-500">Đang tải dữ liệu...</p>
+      <div className="min-h-screen flex items-center justify-center bg-light-surface">
+        <div className="flex flex-col items-center gap-gutter-sm">
+          <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
+          <p className="font-label text-label-md text-light-on-surface-variant">Đang tải...</p>
         </div>
       </div>
     );
@@ -32,26 +31,30 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
 
   if (allowedRole && role !== allowedRole) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
-        <div className="bg-white rounded-3xl border border-slate-200 p-8 max-w-md w-full text-center shadow-xs space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
-            <AlertCircle className="w-7 h-7" />
+      <div className="min-h-screen flex items-center justify-center bg-light-surface p-gutter-md">
+        <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-xl max-w-md w-full text-center flex flex-col items-center gap-gutter-md rounded-none">
+          <div className="w-12 h-12 bg-light-error-container text-light-on-error-container flex items-center justify-center rounded-none">
+            <span className="material-symbols-outlined text-headline-lg" aria-hidden="true">
+              block
+            </span>
           </div>
-          <h2 className="text-lg font-bold text-slate-900">
-            Không có quyền truy cập
-          </h2>
-          <p className="text-xs text-slate-500 leading-relaxed">
-            Khu vực này yêu cầu quyền <strong>{allowedRole === "teacher" ? "Giáo viên" : "Học sinh"}</strong>. Tài khoản của bạn (<strong>{userProfile.name}</strong>) đã được đăng ký cố định với vai trò <strong>{role === "teacher" ? "Giáo viên" : "Học sinh"}</strong> và không thể thay đổi.
-          </p>
-          <div className="flex items-center justify-center gap-2 pt-2">
-            <Link
-              to={role === "teacher" ? "/t" : "/s"}
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-100 flex items-center justify-center gap-2"
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>Quay về trang {role === "teacher" ? "Giáo viên" : "Học sinh"}</span>
-            </Link>
+          <div className="flex flex-col gap-gutter-xs">
+            <h2 className="font-headline text-headline-md text-light-on-surface">
+              Không có quyền truy cập
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant">
+              Yêu cầu quyền {allowedRole === "teacher" ? "Giáo viên" : "Học sinh"}
+            </p>
           </div>
+          <Link
+            to={role === "teacher" ? "/t" : "/s"}
+            className="w-full px-gutter-md py-gutter-sm bg-light-primary text-light-on-primary font-label text-label-lg rounded-none inline-flex items-center justify-center gap-gutter-xs hover:opacity-90"
+          >
+            <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+              arrow_back
+            </span>
+            <span>Quay về trang {role === "teacher" ? "Giáo viên" : "Học sinh"}</span>
+          </Link>
         </div>
       </div>
     );

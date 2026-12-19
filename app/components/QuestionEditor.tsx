@@ -1,11 +1,15 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import type { Question, QuestionType } from "../lib/types";
 import { QuestionRenderer } from "./QuestionRenderer";
-import { Plus, Trash2, Eye, Check, X } from "lucide-react";
 
 interface QuestionEditorProps {
   initialQuestion?: Partial<Question> & { answer?: any; explanation?: string };
-  onSave: (question: Partial<Question>, answer: any, explanation: string) => void;
+  onSave: (
+    question: Partial<Question>,
+    answer: any,
+    explanation: string,
+    options?: { addAnother?: boolean }
+  ) => Promise<boolean | void> | boolean | void;
   onCancel: () => void;
 }
 
@@ -19,8 +23,14 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
   const [points, setPoints] = useState<number>(initialQuestion?.points || 1);
   const [explanation, setExplanation] = useState<string>(initialQuestion?.explanation || "");
   const [showPreview, setShowPreview] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // Single / Multiple options: default 4
+  // Drag & drop state for options
+  const [dragReadyOptIdx, setDragReadyOptIdx] = useState<number | null>(null);
+  const [draggingOptIdx, setDraggingOptIdx] = useState<number | null>(null);
+  const [dragOverOptIdx, setDragOverOptIdx] = useState<number | null>(null);
+
   const [options, setOptions] = useState<string[]>(() => {
     if (initialQuestion?.options && initialQuestion.options.length > 0) {
       return initialQuestion.options.map((o) => o.text);
@@ -28,17 +38,14 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
     return ["", "", "", ""];
   });
 
-  // Single choice answer: "a", "b", "c", "d"
   const [singleAnswer, setSingleAnswer] = useState<string>(() => {
     return typeof initialQuestion?.answer === "string" ? initialQuestion.answer : "a";
   });
 
-  // Multiple choice answers: ["a", "c"]
   const [multipleAnswers, setMultipleAnswers] = useState<string[]>(() => {
     return Array.isArray(initialQuestion?.answer) ? initialQuestion.answer : ["a"];
   });
 
-  // TrueFalse answers: { a: true, b: false, c: true, d: false }
   const [trueFalseAnswers, setTrueFalseAnswers] = useState<Record<string, boolean>>(() => {
     if (initialQuestion?.answer && typeof initialQuestion.answer === "object") {
       return initialQuestion.answer;
@@ -46,7 +53,6 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
     return { a: true, b: false, c: true, d: true };
   });
 
-  // Short answer: accepted strings
   const [shortAnswersStr, setShortAnswersStr] = useState<string>(() => {
     if (initialQuestion?.answer?.accepted) {
       return initialQuestion.answer.accepted.join("; ");
@@ -69,8 +75,20 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
   };
 
   const handleRemoveOption = (idx: number) => {
-    if (options.length > 2) {
-      setOptions(options.filter((_, i) => i !== idx));
+    if (options.length <= 2) return;
+    const remainingIndices = options.map((_, i) => i).filter((i) => i !== idx);
+    setOptions(remainingIndices.map((i) => options[i]));
+
+    if (type === "single") {
+      const oldIdx = letters.indexOf(singleAnswer);
+      const newIdx = remainingIndices.indexOf(oldIdx);
+      setSingleAnswer(letters[newIdx >= 0 ? newIdx : 0]);
+    } else if (type === "multiple") {
+      const mapped = multipleAnswers
+        .map((l) => remainingIndices.indexOf(letters.indexOf(l)))
+        .filter((ni) => ni >= 0)
+        .map((ni) => letters[ni]);
+      setMultipleAnswers(mapped.length > 0 ? mapped : ["a"]);
     }
   };
 
@@ -80,8 +98,54 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
     setOptions(updated);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleMoveOption = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= options.length || toIdx >= options.length) {
+      return;
+    }
+    const order = options.map((_, i) => i);
+    const [moved] = order.splice(fromIdx, 1);
+    order.splice(toIdx, 0, moved);
+
+    setOptions(order.map((oldIdx) => options[oldIdx]));
+
+    if (type === "single") {
+      const oldCorrectIdx = letters.indexOf(singleAnswer);
+      const newCorrectIdx = order.indexOf(oldCorrectIdx);
+      if (newCorrectIdx >= 0) {
+        setSingleAnswer(letters[newCorrectIdx]);
+      }
+    } else if (type === "multiple") {
+      const mapped = multipleAnswers
+        .map((l) => order.indexOf(letters.indexOf(l)))
+        .filter((ni) => ni >= 0)
+        .map((ni) => letters[ni]);
+      setMultipleAnswers(mapped);
+    } else if (type === "truefalse") {
+      const nextTf: Record<string, boolean> = {};
+      ["a", "b", "c", "d"].forEach((newLetter, newIdx) => {
+        const oldLetter = letters[order[newIdx]] || newLetter;
+        nextTf[newLetter] = Boolean(trueFalseAnswers[oldLetter]);
+      });
+      setTrueFalseAnswers(nextTf);
+    }
+  };
+
+  const resetForNextQuestion = () => {
+    setText("");
+    setExplanation("");
+    setOptions(["", "", "", ""]);
+    setSingleAnswer("a");
+    setMultipleAnswers(["a"]);
+    setTrueFalseAnswers({ a: true, b: false, c: true, d: true });
+    setShortAnswersStr("");
+    setShowPreview(false);
+    setTimeout(() => {
+      textAreaRef.current?.focus();
+    }, 50);
+  };
+
+  const saveQuestion = async (addAnother: boolean) => {
+    if (saving) return;
     if (!text.trim()) {
       alert("Vui lòng nhập nội dung câu hỏi!");
       return;
@@ -109,7 +173,10 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
       }));
       finalAnswer = trueFalseAnswers;
     } else if (type === "short") {
-      const accepted = shortAnswersStr.split(";").map((s) => s.trim()).filter(Boolean);
+      const accepted = shortAnswersStr
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean);
       if (accepted.length === 0) {
         alert("Vui lòng nhập ít nhất 1 đáp án chấp nhận cho câu hỏi ngắn!");
         return;
@@ -121,44 +188,61 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
       };
     }
 
-    onSave(
-      {
-        type,
-        text,
-        points: Number(points) > 0 ? Number(points) : 1,
-        options: finalOptions,
-      },
-      finalAnswer,
-      explanation
-    );
+    setSaving(true);
+    try {
+      const ok = await onSave(
+        {
+          type,
+          text,
+          points: Number(points) > 0 ? Number(points) : 1,
+          options: finalOptions,
+        },
+        finalAnswer,
+        explanation,
+        { addAnother }
+      );
+      if (addAnother && ok !== false) {
+        resetForNextQuestion();
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void saveQuestion(false);
   };
 
   return (
-    <div className="bg-white rounded-3xl border border-indigo-200 shadow-lg p-6 mb-6">
-      <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-5">
-        <h3 className="font-bold text-slate-900 text-base">
+    <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-none p-gutter-lg mb-gutter-lg">
+      <div className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-md mb-gutter-md">
+        <h3 className="font-headline text-headline-sm text-light-on-surface">
           {initialQuestion?.id ? "Chỉnh sửa câu hỏi" : "Thêm câu hỏi mới"}
         </h3>
         <button
           type="button"
           onClick={() => setShowPreview(!showPreview)}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+          className={`inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs font-label text-label-md border rounded-none transition-colors duration-state-change cursor-pointer ${
             showPreview
-              ? "bg-indigo-50 border-indigo-200 text-indigo-700"
-              : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+              ? "bg-light-primary-container border-light-primary text-light-on-primary-container"
+              : "bg-light-surface border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low"
           }`}
         >
-          <Eye className="w-3.5 h-3.5" />
-          {showPreview ? "Ẩn xem trước" : "Xem trước"}
+          <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+            {showPreview ? "visibility_off" : "visibility"}
+          </span>
+          <span>{showPreview ? "Ẩn xem trước" : "Xem trước"}</span>
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5">
-        {/* Chọn dạng câu hỏi & Điểm */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-md">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
           <div className="sm:col-span-2">
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">Dạng câu hỏi</label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <label className="block font-label text-label-md text-light-on-surface mb-gutter-xs">
+              Dạng câu hỏi
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-xs">
               {[
                 { id: "single", label: "1 Đáp án" },
                 { id: "multiple", label: "Nhiều đáp án" },
@@ -169,10 +253,10 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
                   key={t.id}
                   type="button"
                   onClick={() => setType(t.id as QuestionType)}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+                  className={`py-gutter-sm px-gutter-sm font-label text-label-md border rounded-none transition-colors duration-state-change cursor-pointer ${
                     type === t.id
-                      ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
-                      : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                      ? "bg-light-primary text-light-on-primary border-light-primary"
+                      : "bg-light-surface text-light-on-surface-variant border-light-outline-variant hover:bg-light-surface-container-low"
                   }`}
                 >
                   {t.label}
@@ -182,58 +266,110 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">Điểm số</label>
+            <label className="block font-label text-label-md text-light-on-surface mb-gutter-xs">
+              Điểm số
+            </label>
             <input
               type="number"
               step="0.25"
               min="0.25"
               value={points}
               onChange={(e) => setPoints(parseFloat(e.target.value) || 1)}
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              className="w-full px-gutter-md py-gutter-sm bg-light-surface border border-light-outline-variant font-mono text-mono-md text-light-on-surface rounded-none focus:border-light-primary focus:ring-0"
             />
           </div>
         </div>
 
-        {/* Nội dung câu hỏi */}
         <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1.5">
-            Nội dung câu hỏi (hỗ trợ công thức Toán dạng $x^2 + y^2 = r^2$)
+          <label className="block font-label text-label-md text-light-on-surface mb-gutter-xs">
+            Nội dung câu hỏi
           </label>
           <textarea
+            ref={textAreaRef}
             rows={3}
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Nhập nội dung câu hỏi..."
-            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            className="w-full px-gutter-md py-gutter-sm bg-light-surface border border-light-outline-variant font-body text-body-md text-light-on-surface rounded-none focus:border-light-primary focus:ring-0"
           />
         </div>
 
-        {/* PHƯƠNG ÁN & ĐÁP ÁN: SINGLE & MULTIPLE */}
         {["single", "multiple"].includes(type) && (
-          <div className="space-y-3">
+          <div className="flex flex-col gap-gutter-sm">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-700">
-                Các phương án lựa chọn & Chọn đáp án đúng:
+              <label className="font-label text-label-md text-light-on-surface">
+                Phương án &amp; Đáp án đúng
               </label>
               {options.length < 6 && (
                 <button
                   type="button"
                   onClick={handleAddOption}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800"
+                  className="inline-flex items-center gap-gutter-xs font-label text-label-md text-action-add hover:underline cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Thêm phương án
+                  <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                    add
+                  </span>
+                  <span>Thêm phương án</span>
                 </button>
               )}
             </div>
 
-            <div className="space-y-2.5">
+            <div className="flex flex-col gap-gutter-xs">
               {options.map((optText, idx) => {
                 const letter = letters[idx];
                 const isSelected =
                   type === "single" ? singleAnswer === letter : multipleAnswers.includes(letter);
+                const isDragging = draggingOptIdx === idx;
+                const isDragOver = dragOverOptIdx === idx && draggingOptIdx !== idx;
 
                 return (
-                  <div key={idx} className="flex items-center gap-2">
+                  <div
+                    key={idx}
+                    draggable={dragReadyOptIdx === idx}
+                    onDragStart={(e) => {
+                      setDraggingOptIdx(idx);
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", String(idx));
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                      if (dragOverOptIdx !== idx) setDragOverOptIdx(idx);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (draggingOptIdx !== null && draggingOptIdx !== idx) {
+                        handleMoveOption(draggingOptIdx, idx);
+                      }
+                      setDraggingOptIdx(null);
+                      setDragOverOptIdx(null);
+                      setDragReadyOptIdx(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggingOptIdx(null);
+                      setDragOverOptIdx(null);
+                      setDragReadyOptIdx(null);
+                    }}
+                    className={`flex items-center gap-gutter-xs p-1 border transition-colors ${
+                      isDragging
+                        ? "opacity-50 border-action-add bg-action-add-container/30"
+                        : isDragOver
+                        ? "border-action-add bg-action-add-container/40"
+                        : "border-transparent"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onMouseDown={() => setDragReadyOptIdx(idx)}
+                      onMouseUp={() => setDragReadyOptIdx(null)}
+                      title="Kéo thả để đổi thứ tự đáp án"
+                      aria-label={`Kéo thả đáp án ${letter.toUpperCase()}`}
+                      className="w-7 h-9 flex items-center justify-center text-light-on-surface-variant hover:text-light-on-surface cursor-grab active:cursor-grabbing shrink-0"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        drag_indicator
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -246,12 +382,12 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
                           setMultipleAnswers(updated);
                         }
                       }}
-                      className={`w-8 h-8 rounded-xl border flex items-center justify-center font-bold text-xs uppercase shrink-0 transition-all ${
+                      className={`w-9 h-9 border flex items-center justify-center font-label text-label-md uppercase shrink-0 rounded-none transition-colors duration-state-change cursor-pointer ${
                         isSelected
-                          ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-                          : "bg-slate-100 text-slate-600 border-slate-200 hover:border-emerald-300"
+                          ? "bg-light-success text-light-on-success border-light-success"
+                          : "bg-light-surface-container-low text-light-on-surface border-light-outline-variant hover:border-light-success"
                       }`}
-                      title="Bấm để đánh dấu đây là đáp án đúng"
+                      title="Đáp án đúng"
                     >
                       {letter}
                     </button>
@@ -259,16 +395,18 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
                       type="text"
                       value={optText}
                       onChange={(e) => handleOptionChange(idx, e.target.value)}
-                      placeholder={`Nội dung phương án ${letter.toUpperCase()}...`}
-                      className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                      placeholder={`Phương án ${letter.toUpperCase()}`}
+                      className="flex-1 px-gutter-md py-gutter-sm bg-light-surface border border-light-outline-variant font-body text-body-md text-light-on-surface rounded-none focus:border-light-primary focus:ring-0"
                     />
                     {options.length > 2 && (
                       <button
                         type="button"
                         onClick={() => handleRemoveOption(idx)}
-                        className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl"
+                        className="w-9 h-9 border border-light-outline-variant bg-light-surface-container-lowest text-light-error hover:bg-light-error-container flex items-center justify-center rounded-none cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                          delete
+                        </span>
                       </button>
                     )}
                   </div>
@@ -278,30 +416,80 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
           </div>
         )}
 
-        {/* PHƯƠNG ÁN & ĐÁP ÁN: TRUE / FALSE */}
         {type === "truefalse" && (
-          <div className="space-y-3">
-            <label className="text-xs font-bold text-slate-700 block">
-              4 Ý phát biểu (a, b, c, d) & Chọn Đúng/Sai cho từng ý:
+          <div className="flex flex-col gap-gutter-sm">
+            <label className="font-label text-label-md text-light-on-surface">
+              4 Ý phát biểu (a, b, c, d)
             </label>
-            {["a", "b", "c", "d"].map((letter, idx) => (
-              <div key={letter} className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200">
-                <span className="font-bold text-sm text-slate-800 uppercase w-5">{letter})</span>
+            {["a", "b", "c", "d"].map((letter, idx) => {
+              const isDragging = draggingOptIdx === idx;
+              const isDragOver = dragOverOptIdx === idx && draggingOptIdx !== idx;
+              return (
+              <div
+                key={letter}
+                draggable={dragReadyOptIdx === idx}
+                onDragStart={(e) => {
+                  setDraggingOptIdx(idx);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", String(idx));
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dragOverOptIdx !== idx) setDragOverOptIdx(idx);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (draggingOptIdx !== null && draggingOptIdx !== idx) {
+                    handleMoveOption(draggingOptIdx, idx);
+                  }
+                  setDraggingOptIdx(null);
+                  setDragOverOptIdx(null);
+                  setDragReadyOptIdx(null);
+                }}
+                onDragEnd={() => {
+                  setDraggingOptIdx(null);
+                  setDragOverOptIdx(null);
+                  setDragReadyOptIdx(null);
+                }}
+                className={`flex items-center gap-gutter-sm p-gutter-sm border rounded-none transition-colors ${
+                  isDragging
+                    ? "opacity-50 border-action-add bg-action-add-container/30"
+                    : isDragOver
+                    ? "border-action-add bg-action-add-container/40"
+                    : "bg-light-surface border-light-outline-variant"
+                }`}
+              >
+                <button
+                  type="button"
+                  onMouseDown={() => setDragReadyOptIdx(idx)}
+                  onMouseUp={() => setDragReadyOptIdx(null)}
+                  title="Kéo thả để đổi thứ tự phát biểu"
+                  aria-label={`Kéo thả ý ${letter.toUpperCase()}`}
+                  className="w-6 h-8 flex items-center justify-center text-light-on-surface-variant hover:text-light-on-surface cursor-grab active:cursor-grabbing shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    drag_indicator
+                  </span>
+                </button>
+                <span className="font-label text-label-lg text-light-on-surface uppercase w-6">
+                  {letter})
+                </span>
                 <input
                   type="text"
                   value={options[idx] || ""}
                   onChange={(e) => handleOptionChange(idx, e.target.value)}
-                  placeholder={`Phát biểu ý ${letter}...`}
-                  className="flex-1 px-3 py-1.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 bg-white"
+                  placeholder={`Phát biểu ${letter}`}
+                  className="flex-1 px-gutter-sm py-gutter-xs bg-light-surface-container-lowest border border-light-outline-variant font-body text-body-md rounded-none focus:border-light-primary focus:ring-0"
                 />
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-gutter-xs shrink-0">
                   <button
                     type="button"
                     onClick={() => setTrueFalseAnswers({ ...trueFalseAnswers, [letter]: true })}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all ${
+                    className={`px-gutter-md py-gutter-xs font-label text-label-md border rounded-none cursor-pointer ${
                       trueFalseAnswers[letter] === true
-                        ? "bg-emerald-600 text-white border-emerald-600"
-                        : "bg-white text-slate-600 border-slate-200"
+                        ? "bg-light-success text-light-on-success border-light-success"
+                        : "bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant"
                     }`}
                   >
                     Đúng
@@ -309,55 +497,55 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => setTrueFalseAnswers({ ...trueFalseAnswers, [letter]: false })}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all ${
+                    className={`px-gutter-md py-gutter-xs font-label text-label-md border rounded-none cursor-pointer ${
                       trueFalseAnswers[letter] === false
-                        ? "bg-rose-600 text-white border-rose-600"
-                        : "bg-white text-slate-600 border-slate-200"
+                        ? "bg-light-error text-light-on-error border-light-error"
+                        : "bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant"
                     }`}
                   >
                     Sai
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
-        {/* PHƯƠNG ÁN & ĐÁP ÁN: SHORT ANSWER */}
         {type === "short" && (
-          <div className="space-y-3">
+          <div className="flex flex-col gap-gutter-sm">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Các đáp án chấp nhận (ngăn cách bởi dấu chấm phẩy ;)
+              <label className="block font-label text-label-md text-light-on-surface mb-gutter-xs">
+                Đáp án chấp nhận (cách nhau bởi ;)
               </label>
               <input
                 type="text"
                 value={shortAnswersStr}
                 onChange={(e) => setShortAnswersStr(e.target.value)}
-                placeholder="Ví dụ: 12; 12.0; mười hai"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                placeholder="12; 12.0; mười hai"
+                className="w-full px-gutter-md py-gutter-sm bg-light-surface border border-light-outline-variant font-mono text-mono-md rounded-none focus:border-light-primary focus:ring-0"
               />
             </div>
-            <div className="flex items-center gap-4">
-              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+            <div className="flex items-center gap-gutter-md">
+              <label className="flex items-center gap-gutter-xs font-label text-label-md text-light-on-surface cursor-pointer">
                 <input
                   type="checkbox"
                   checked={shortIsNumeric}
                   onChange={(e) => setShortIsNumeric(e.target.checked)}
-                  className="rounded text-indigo-600"
+                  className="text-light-primary border-light-outline rounded-none focus:ring-0"
                 />
-                So sánh dạng số học
+                <span>So sánh dạng số học</span>
               </label>
               {shortIsNumeric && (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-500">Sai số cho phép:</span>
+                <div className="flex items-center gap-gutter-xs">
+                  <span className="font-body text-body-sm text-light-on-surface-variant">Sai số:</span>
                   <input
                     type="number"
                     step="0.01"
                     min="0"
                     value={shortTolerance}
                     onChange={(e) => setShortTolerance(parseFloat(e.target.value) || 0)}
-                    className="w-20 px-2 py-1 rounded-lg border border-slate-300 text-xs text-center"
+                    className="w-20 px-gutter-sm py-gutter-xs border border-light-outline-variant font-mono text-mono-md text-center rounded-none"
                   />
                 </div>
               )}
@@ -365,24 +553,22 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
           </div>
         )}
 
-        {/* Giải thích / Lời giải */}
         <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1.5">
-            Lời giải / Giải thích chi tiết (hiển thị sau khi học sinh nộp bài)
+          <label className="block font-label text-label-md text-light-on-surface mb-gutter-xs">
+            Lời giải
           </label>
           <input
             type="text"
             value={explanation}
             onChange={(e) => setExplanation(e.target.value)}
-            placeholder="Giải thích vì sao chọn đáp án này..."
-            className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            placeholder="Nhập lời giải..."
+            className="w-full px-gutter-md py-gutter-sm bg-light-surface border border-light-outline-variant font-body text-body-md rounded-none focus:border-light-primary focus:ring-0"
           />
         </div>
 
-        {/* Preview trực tiếp */}
         {showPreview && (
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-            <span className="text-xs font-bold text-slate-500 uppercase">Xem trước hiển thị:</span>
+          <div className="p-gutter-md bg-light-surface border border-light-outline-variant flex flex-col gap-gutter-sm rounded-none">
+            <span className="font-label text-label-sm text-light-on-surface-variant">Xem trước</span>
             <QuestionRenderer
               index={0}
               mode="preview"
@@ -408,20 +594,35 @@ export const QuestionEditor: React.FC<QuestionEditorProps> = ({
           </div>
         )}
 
-        {/* Nút hành động */}
-        <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+        <div className="flex flex-wrap items-center justify-end gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
           <button
             type="button"
+            disabled={saving}
             onClick={onCancel}
-            className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl"
+            className="h-9 px-gutter-md border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low rounded-none cursor-pointer disabled:opacity-50"
           >
             Hủy
           </button>
           <button
-            type="submit"
-            className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-100 transition-all"
+            type="button"
+            disabled={saving}
+            onClick={() => void saveQuestion(true)}
+            className="inline-flex items-center gap-gutter-xs h-9 px-gutter-md bg-action-add hover:bg-action-add-hover text-on-action-add font-label text-label-md rounded-none cursor-pointer disabled:opacity-50"
           >
-            <Check className="w-3.5 h-3.5" /> Lưu câu hỏi
+            <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+              add
+            </span>
+            <span>{saving ? "Đang lưu..." : "Lưu & Thêm câu tiếp theo"}</span>
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-gutter-xs h-9 px-gutter-lg bg-light-primary text-light-on-primary font-label text-label-md rounded-none hover:opacity-90 cursor-pointer disabled:opacity-50"
+          >
+            <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+              check
+            </span>
+            <span>{saving ? "Đang lưu..." : "Lưu câu hỏi"}</span>
           </button>
         </div>
       </form>

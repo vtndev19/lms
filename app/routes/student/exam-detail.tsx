@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router";
-import { Navbar } from "../../components/Navbar";
+import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
 import { useAuth } from "../../context/AuthContext";
 import { FileList } from "../../components/FileList";
@@ -77,7 +77,7 @@ export default function StudentExamDetailPage() {
         deadline = new Date(now.getTime() + exam.durationMin * 60 * 1000);
       }
 
-      const attemptId = `att-${Date.now()}`;
+      const attemptId = `att-${Date.now()}-${userProfile.uid.slice(0, 6)}-${Math.random().toString(36).slice(2, 6)}`;
       const matchingClassId =
         (exam.classIds || []).find((cid) => (userProfile.classIds || []).includes(cid)) ||
         exam.classIds[0] ||
@@ -114,20 +114,47 @@ export default function StudentExamDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-light-surface flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
       </div>
     );
   }
 
   if (!exam) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
-        <p className="text-slate-500 mb-4">Không tìm thấy đề thi này.</p>
-        <Link to="/s" className="text-indigo-600 font-bold text-sm">
+      <div className="min-h-screen bg-light-surface flex flex-col items-center justify-center p-4 font-body">
+        <p className="text-light-on-surface-variant mb-4">Không tìm thấy đề thi này.</p>
+        <Link to="/s" className="text-action-add font-bold text-sm hover:underline">
           Quay lại danh sách bài tập
         </Link>
       </div>
+    );
+  }
+
+  const studentClassIds = userProfile?.classIds || [];
+  const hasClassAccess =
+    Array.isArray(exam.classIds) &&
+    exam.classIds.length > 0 &&
+    exam.classIds.some((cid) => studentClassIds.includes(cid));
+
+  if (!hasClassAccess) {
+    return (
+      <ProtectedRoute allowedRole="student">
+        <div className="min-h-screen bg-light-surface flex flex-col items-center justify-center p-4 text-center font-body">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg max-w-md w-full">
+            <span className="material-symbols-outlined text-[32px] text-light-error mb-2">block</span>
+            <p className="font-headline text-headline-sm font-bold text-light-on-surface mb-2">
+              Không có quyền truy cập đề thi
+            </p>
+            <p className="text-body-sm text-light-on-surface-variant mb-4">
+              Tài khoản chưa được gán vào lớp học của đề thi này.
+            </p>
+            <Link to="/s" className="inline-block px-4 py-2 bg-action-add text-on-action-add font-bold text-xs">
+              Quay lại lớp học của tôi
+            </Link>
+          </div>
+        </div>
+      </ProtectedRoute>
     );
   }
 
@@ -138,77 +165,76 @@ export default function StudentExamDetailPage() {
 
   return (
     <ProtectedRoute allowedRole="student">
-      <div className="min-h-screen bg-slate-50 flex flex-col">
-        <Navbar />
-
-        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <AppShell>
+        <main className="flex-1 min-w-0 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-gutter-lg">
           <Link
             to="/s"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 transition-colors mb-4"
+            className="inline-flex items-center gap-1.5 text-label-lg font-bold text-light-primary hover:underline mb-4"
           >
-            <ArrowLeft className="w-4 h-4" /> Quay lại danh sách bài tập
+            <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+            Quay lại danh sách bài tập
           </Link>
 
-          <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-xs space-y-6">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg space-y-gutter-md">
             {/* Header thông tin đề */}
-            <div>
+            <div className="pb-4 border-b border-light-outline-variant">
               <div className="flex items-center gap-2 mb-2">
-                <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="px-2 py-0.5 text-xs font-bold uppercase tracking-wider bg-light-success-container text-on-success-container">
                   Đang mở
                 </span>
-                <span className="text-xs text-slate-400">
+                <span className="font-sans text-xs text-light-on-surface-variant tabular-nums">
                   Cập nhật: {formatDate(exam.updatedAt || exam.createdAt)}
                 </span>
               </div>
-              <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+              <h1 className="font-headline text-headline-lg font-bold text-light-on-surface tracking-tight">
                 {exam.title}
               </h1>
             </div>
 
             {exam.description && (
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 leading-relaxed">
-                <strong className="block text-slate-900 font-bold mb-1">Hướng dẫn làm bài:</strong>
+              <div className="p-4 bg-light-surface border border-light-outline-variant text-body-sm text-light-on-surface leading-relaxed">
+                <strong className="block font-bold mb-1">Hướng dẫn làm bài:</strong>
                 {exam.description}
               </div>
             )}
 
             {/* Các thông số kỹ thuật */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-5 rounded-2xl bg-indigo-50/40 border border-indigo-100">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm p-gutter-md bg-light-surface border border-light-outline-variant">
               <div>
-                <span className="text-[10px] font-bold text-indigo-900/60 uppercase block mb-0.5">
+                <span className="text-xs font-bold text-light-on-surface-variant uppercase block mb-0.5">
                   Thời lượng làm
                 </span>
-                <span className="font-black text-sm text-indigo-950 flex items-center gap-1">
-                  <Clock className="w-4 h-4 text-indigo-600" />
+                <span className="font-sans font-bold text-body-md text-light-on-surface flex items-center gap-1 tabular-nums">
+                  <span className="material-symbols-outlined text-[16px] text-action-add">timer</span>
                   {exam.durationMin ? `${exam.durationMin} phút` : "Không giới hạn"}
                 </span>
               </div>
 
               <div>
-                <span className="text-[10px] font-bold text-indigo-900/60 uppercase block mb-0.5">
+                <span className="text-xs font-bold text-light-on-surface-variant uppercase block mb-0.5">
                   Số lượng câu hỏi
                 </span>
-                <span className="font-black text-sm text-indigo-950 flex items-center gap-1">
-                  <Layers className="w-4 h-4 text-indigo-600" />
+                <span className="font-sans font-bold text-body-md text-light-on-surface flex items-center gap-1 tabular-nums">
+                  <span className="material-symbols-outlined text-[16px] text-action-add">quiz</span>
                   {exam.questionCount || 0} câu
                 </span>
               </div>
 
               <div>
-                <span className="text-[10px] font-bold text-indigo-900/60 uppercase block mb-0.5">
+                <span className="text-xs font-bold text-light-on-surface-variant uppercase block mb-0.5">
                   Tổng điểm tối đa
                 </span>
-                <span className="font-black text-sm text-indigo-950 flex items-center gap-1">
-                  <Award className="w-4 h-4 text-emerald-600" />
+                <span className="font-sans font-bold text-body-md text-light-on-surface flex items-center gap-1 tabular-nums">
+                  <span className="material-symbols-outlined text-[16px] text-light-success">workspace_premium</span>
                   {exam.totalPoints || 0} điểm
                 </span>
               </div>
 
               <div>
-                <span className="text-[10px] font-bold text-indigo-900/60 uppercase block mb-0.5">
+                <span className="text-xs font-bold text-light-on-surface-variant uppercase block mb-0.5">
                   Lượt làm tối đa
                 </span>
-                <span className="font-black text-sm text-indigo-950">
+                <span className="font-sans font-bold text-body-md text-light-on-surface tabular-nums">
                   {completedAttempts.length} / {maxAttempts} lượt
                 </span>
               </div>
@@ -217,25 +243,28 @@ export default function StudentExamDetailPage() {
             {/* Tài liệu đính kèm (nếu có) */}
             {exam.files && exam.files.length > 0 && (
               <div className="space-y-3 pt-2">
-                <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                  <Paperclip className="w-4 h-4 text-indigo-600" />
-                  Tài liệu đề đính kèm ({exam.files.length})
+                <h3 className="font-headline text-label-lg font-bold text-light-on-surface flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[18px] text-action-add">attach_file</span>
+                  Tài liệu đề đính kèm (<span className="font-mono tabular-nums">{exam.files.length}</span>)
                 </h3>
                 <FileList files={exam.files} />
               </div>
             )}
 
             {/* Nút Bắt đầu làm bài */}
-            <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="text-xs text-slate-500">
+            <div className="pt-gutter-md border-t border-light-outline-variant flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="text-xs text-light-on-surface-variant">
                 {hasActiveAttempt ? (
-                  <span className="text-amber-600 font-bold flex items-center gap-1.5">
-                    <AlertTriangle className="w-4 h-4" /> Bạn đang có một bài thi chưa nộp, hãy tiếp tục!
+                  <span className="text-on-warning-container bg-light-warning-container px-2.5 py-1 font-bold flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[16px]">warning</span>
+                    Bạn đang có một bài thi chưa nộp
                   </span>
                 ) : canTakeExam ? (
-                  <span>Bạn còn <strong>{maxAttempts - completedAttempts.length}</strong> lượt làm bài.</span>
+                  <span>
+                    Bạn còn <strong className="font-mono tabular-nums text-light-on-surface">{maxAttempts - completedAttempts.length}</strong> lượt làm bài.
+                  </span>
                 ) : (
-                  <span className="text-rose-600 font-semibold">
+                  <span className="text-light-error font-bold">
                     Bạn đã sử dụng hết số lần làm bài cho phép.
                   </span>
                 )}
@@ -246,9 +275,9 @@ export default function StudentExamDetailPage() {
                   type="button"
                   disabled={starting}
                   onClick={handleStartExam}
-                  className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-xl shadow-indigo-500/25 transition-all flex items-center justify-center gap-2 hover:scale-102"
+                  className="w-full sm:w-auto px-6 py-3 bg-action-add hover:bg-action-add-hover text-on-action-add font-bold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
-                  <Play className="w-4 h-4 fill-white" />
+                  <span className="material-symbols-outlined text-[18px]">play_arrow</span>
                   {starting
                     ? "Đang chuẩn bị..."
                     : hasActiveAttempt
@@ -258,7 +287,7 @@ export default function StudentExamDetailPage() {
               ) : (
                 <Link
                   to={`/s/attempts/${completedAttempts[0]?.id}/result`}
-                  className="px-6 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
+                  className="px-5 py-2.5 bg-light-surface border border-light-outline-variant hover:bg-light-surface-container text-light-on-surface font-bold text-xs"
                 >
                   Xem lại kết quả lượt trước
                 </Link>
@@ -267,31 +296,32 @@ export default function StudentExamDetailPage() {
 
             {/* Lịch sử các lần làm trước */}
             {completedAttempts.length > 0 && (
-              <div className="pt-6 border-t border-slate-100 space-y-3">
-                <h3 className="font-bold text-xs text-slate-400 uppercase tracking-wider flex items-center gap-2">
-                  <History className="w-4 h-4" /> Lịch sử các lần nộp bài của bạn
+              <div className="pt-gutter-md border-t border-light-outline-variant space-y-3">
+                <h3 className="font-bold text-xs text-light-on-surface-variant uppercase tracking-wider flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[16px]">history</span>
+                  Lịch sử các lần nộp bài của bạn
                 </h3>
-                <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
+                <div className="divide-y divide-light-outline-variant border border-light-outline-variant">
                   {completedAttempts.map((att) => (
                     <div
                       key={att.id}
-                      className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors"
+                      className="p-4 flex items-center justify-between hover:bg-light-surface transition-colors"
                     >
                       <div>
-                        <span className="font-bold text-xs text-slate-900 block">
-                          Lần làm thứ {att.attemptNo}
+                        <span className="font-bold text-xs text-light-on-surface block">
+                          Lần làm thứ <span className="font-mono tabular-nums">{att.attemptNo}</span>
                         </span>
-                        <span className="text-[11px] text-slate-400">
+                        <span className="font-sans text-xs text-light-on-surface-variant tabular-nums">
                           Nộp lúc: {formatDate(att.submittedAt)}
                         </span>
                       </div>
                       <div className="flex items-center gap-4">
-                        <span className="font-black text-sm text-emerald-600">
+                        <span className="font-sans font-bold text-body-md text-light-success tabular-nums">
                           {att.score} / {att.maxScore} điểm
                         </span>
                         <Link
                           to={`/s/attempts/${att.id}/result`}
-                          className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs transition-colors"
+                          className="px-3 py-1.5 bg-action-add-container text-on-action-add-container hover:bg-action-add hover:text-on-action-add font-bold text-xs transition-colors"
                         >
                           Xem chi tiết
                         </Link>
@@ -303,7 +333,7 @@ export default function StudentExamDetailPage() {
             )}
           </div>
         </main>
-      </div>
+      </AppShell>
     </ProtectedRoute>
   );
 }

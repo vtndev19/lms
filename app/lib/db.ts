@@ -15,9 +15,15 @@ import {
   arrayRemove,
   serverTimestamp,
   limit,
+  runTransaction,
 } from "firebase/firestore";
 import { db, getFirebaseStorage, firebaseConfig } from "./firebase";
-import { formatDobToPassword, generateStudentUsername } from "./utils";
+import {
+  formatDobToPassword,
+  generateBaseUsernameFromName,
+  appendRandomDigitsToUsername,
+  generateStudentUsername,
+} from "./utils";
 import type {
   Exam,
   Question,
@@ -25,6 +31,7 @@ import type {
   ClassRoom,
   ClassStudent,
   ClassStudentSubmission,
+  MemberStatus,
   UserProfile,
   Attempt,
   ExamFile,
@@ -286,26 +293,29 @@ export async function getStudentClasses(
   profile?: UserProfile
 ): Promise<ClassRoom[]> {
   try {
-    let classIds: string[] = profile?.classIds || [];
-    let studentClassName: string = (profile?.className || "").trim().toLowerCase();
+    let classIds: string[] = Array.isArray(profile?.classIds) ? profile.classIds : [];
 
-    // Nếu chưa có classIds, đọc trực tiếp từ users
-    if (!profile || !profile.classIds) {
-      const uSnap = await getDoc(doc(db, "users", studentId)).catch(() => null);
-      if (uSnap?.exists()) {
-        const udata = uSnap.data();
-        classIds = Array.isArray(udata?.classIds) ? udata.classIds : [];
+    // Đọc trực tiếp từ users/{studentId} để luôn lấy danh sách key lớp mới nhất
+    const uSnap = await getDoc(doc(db, "users", studentId)).catch(() => null);
+    if (uSnap?.exists()) {
+      const udata = uSnap.data();
+      if (Array.isArray(udata?.classIds)) {
+        classIds = udata.classIds;
       }
     }
 
-    const [allClasses, allExams] = await Promise.all([
-      getClasses(),
-      getExams({ status: "published" }),
+    const uniqueClassIds = Array.from(new Set(classIds.filter(Boolean)));
+    if (uniqueClassIds.length === 0) {
+      return [];
+    }
+
+    // Chỉ lấy đúng các lớp mà user được gán key lớp (không quét toàn bộ collection classes)
+    const [classDocs, allExams] = await Promise.all([
+      Promise.all(uniqueClassIds.map((cid) => getClassById(cid))),
+      getExams({ status: "published", classIds: uniqueClassIds }),
     ]);
 
-    // Chỉ lấy các lớp học bộ môn mà học sinh thực sự tham gia theo classIds.
-    // Tuyệt đối không dùng tên lớp hành chính để đối chiếu với tên lớp bộ môn.
-    const result = allClasses.filter((c) => classIds.includes(c.id));
+    const result = classDocs.filter((c): c is ClassRoom => c !== null);
 
     // Tính toán số lượng bài tập khả dụng cho từng lớp
     result.forEach((cls) => {
@@ -404,18 +414,12 @@ export async function getClassStudents(classId: string): Promise<ClassStudent[]>
     // Subcollection có thể bị hạn chế, tiếp tục đối chiếu qua users
   }
 
-  // 2. Đọc collection users (học sinh) để tìm các học sinh có classId trong classIds
-  // Đồng thời chuẩn bị map dữ liệu hồ sơ học sinh mới nhất từ CSDL chung
+  // 2. Chỉ truy vấn các học sinh có key lớp (classId) trong mảng classIds — KHÔNG quét toàn bộ collection users
   const studentProfilesMap = new Map<string, UserProfile>();
   try {
     const usersRef = collection(db, "users");
-    const q = query(usersRef, where("role", "==", "student"));
-    let usersSnap;
-    try {
-      usersSnap = await getDocs(q);
-    } catch {
-      usersSnap = await getDocs(usersRef);
-    }
+    const q = query(usersRef, where("classIds", "array-contains", classId));
+    const usersSnap = await getDocs(q);
 
     usersSnap.docs.forEach((ud) => {
       const udata = ud.data() as UserProfile;
@@ -423,7 +427,6 @@ export async function getClassStudents(classId: string): Promise<ClassStudent[]>
         const profile: UserProfile = { ...udata, uid: ud.id };
         studentProfilesMap.set(ud.id, profile);
 
-        // Kiểm tra quan hệ thành viên thực tế qua mảng classIds và không bị pending/rejected
         const subData = subcollectionStudentMap.get(ud.id);
         if (subData?.status !== "pending" && subData?.status !== "rejected") {
           if (Array.isArray(udata.classIds) && udata.classIds.includes(classId)) {
@@ -433,21 +436,21 @@ export async function getClassStudents(classId: string): Promise<ClassStudent[]>
       }
     });
   } catch (userErr) {
-    console.warn("Lỗi đọc users collection:", userErr);
+    console.warn("Lỗi đọc users collection theo lớp:", userErr);
   }
 
-  // 3. Hợp nhất dữ liệu học sinh: LUÔN LẤY DỮ LIỆU TỪ HỒ SƠ DÙNG CHUNG users/{uid}
+  // 3. Hợp nhất dữ liệu học sinh của lớp
   memberStudentIds.forEach((sid) => {
     const profile = studentProfilesMap.get(sid);
     const subData = subcollectionStudentMap.get(sid) || {};
 
     const studentItem: ClassStudent = {
       studentId: sid,
-      // Ưu tiên dữ liệu hồ sơ chuẩn trong CSDL chung
       studentName: profile?.name || subData.studentName || "Học sinh",
       studentEmail: profile?.email || subData.studentEmail || "",
       studentCode: profile?.studentCode || subData.studentCode || "",
-      // Lớp hành chính gốc cố định từ CSDL chung của học sinh (ví dụ: 10A1)
+      username: profile?.username || subData.username || "",
+      initialPassword: profile?.initialPassword || subData.initialPassword || "",
       className: profile?.className || subData.className || "",
       joinedAt: subData.joinedAt || profile?.createdAt || new Date().toISOString(),
     };
@@ -584,6 +587,7 @@ export async function addStudentToClass(
     studentCode: resolvedCode,
     className: resolvedAdminClass,
     joinedAt: new Date().toISOString(),
+    status: "approved",
   };
 
   // 5. Thử ghi vào subcollection classes/{classId}/students
@@ -696,8 +700,68 @@ export async function removeStudentFromClass(
 }
 
 /**
- * Tìm kiếm học sinh đã đăng ký trên hệ thống để thêm vào lớp
- * Tối ưu hóa: Sử dụng truy vấn có giới hạn limit(20), chống quét cạn toàn bộ collection users
+ * Xóa nhiều hoặc toàn bộ học sinh khỏi một lớp học bộ môn trong 1 lần thao tác:
+ * - Chỉ gỡ quan hệ thành viên (classId và subcollection students) của lớp này
+ * - Bảo toàn hồ sơ học sinh và các lớp học phần khác
+ * - Chỉ tính lại sĩ số lớp 1 lần sau khi hoàn tất
+ */
+export async function removeStudentsFromClass(
+  classId: string,
+  studentIds: string[],
+  teacherId?: string
+): Promise<number> {
+  const uniqueIds = Array.from(new Set(studentIds.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) return 0;
+
+  const cls = await getClassById(classId);
+  if (!cls) throw new Error("Không tìm thấy lớp học bộ môn.");
+
+  if (teacherId) {
+    const isOwner = cls.teacherId === teacherId;
+    const isAssigned = Array.isArray(cls.teacherIds) && cls.teacherIds.includes(teacherId);
+    if (!isOwner && !isAssigned) {
+      throw new Error("Bạn không có quyền xóa học sinh khỏi lớp học bộ môn này.");
+    }
+  }
+
+  const now = new Date().toISOString();
+  const CHUNK_SIZE = 200;
+
+  for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    chunk.forEach((sid) => {
+      batch.delete(doc(db, "classes", classId, "students", sid));
+    });
+    await batch.commit().catch(() => {});
+
+    await Promise.all(
+      chunk.map((sid) =>
+        updateDoc(doc(db, "users", sid), {
+          classIds: arrayRemove(classId),
+          updatedAt: now,
+        }).catch(() => {})
+      )
+    );
+  }
+
+  try {
+    const freshStudents = await getClassStudents(classId);
+    await updateDoc(doc(db, "classes", classId), {
+      studentCount: freshStudents.length,
+    });
+  } catch {
+    await updateDoc(doc(db, "classes", classId), {
+      studentCount: increment(-uniqueIds.length),
+    }).catch(() => {});
+  }
+
+  return uniqueIds.length;
+}
+
+/**
+ * Tìm kiếm học sinh đã đăng ký trên hệ thống theo truy vấn chính xác (Mã HS, Username hoặc Email)
+ * Tránh quét toàn bộ collection users để tối ưu hiệu năng
  */
 export async function searchRegisteredStudents(queryStr: string, maxResults: number = 20): Promise<UserProfile[]> {
   const qClean = queryStr.trim();
@@ -705,7 +769,7 @@ export async function searchRegisteredStudents(queryStr: string, maxResults: num
   if (!qLower) return [];
 
   try {
-    // 1. Thử truy vấn chính xác theo mã học sinh (chỉ tốn tối đa 1 read request)
+    // 1. Truy vấn chính xác theo mã học sinh
     const codeQuery = query(
       collection(db, "users"),
       where("role", "==", "student"),
@@ -717,35 +781,35 @@ export async function searchRegisteredStudents(queryStr: string, maxResults: num
       return codeSnap.docs.map((d) => ({ uid: d.id, ...d.data() } as UserProfile));
     }
 
-    // 2. Thử truy vấn chính xác theo username
+    // 2. Truy vấn theo tiền tố username
     const usernameQuery = query(
       collection(db, "users"),
-      where("role", "==", "student"),
-      where("username", "==", qLower),
+      where("username", ">=", qLower),
+      where("username", "<=", `${qLower}\uf8ff`),
       limit(maxResults)
     );
     const usernameSnap = await getDocs(usernameQuery);
-    if (!usernameSnap.empty) {
-      return usernameSnap.docs.map((d) => ({ uid: d.id, ...d.data() } as UserProfile));
+    const byUsername = usernameSnap.docs
+      .map((d) => ({ uid: d.id, ...d.data() } as UserProfile))
+      .filter((u) => u.role === "student");
+    if (byUsername.length > 0) {
+      return byUsername.slice(0, maxResults);
     }
 
-    // 3. Fallback: Truy vấn học sinh kèm limit tối đa 50 tài liệu và lọc client, trả về tối đa maxResults
-    const q = query(
-      collection(db, "users"),
-      where("role", "==", "student"),
-      limit(50)
-    );
-    const snap = await getDocs(q);
-    const list = snap.docs
-      .map((d) => ({ uid: d.id, ...d.data() } as UserProfile))
-      .filter(
-        (u) =>
-          (u.email && u.email.toLowerCase().includes(qLower)) ||
-          (u.name && u.name.toLowerCase().includes(qLower)) ||
-          (u.studentCode && u.studentCode.toLowerCase().includes(qLower)) ||
-          (u.username && u.username.toLowerCase().includes(qLower))
+    // 3. Truy vấn chính xác theo email
+    if (qLower.includes("@")) {
+      const emailQuery = query(
+        collection(db, "users"),
+        where("email", "==", qLower),
+        limit(maxResults)
       );
-    return list.slice(0, maxResults);
+      const emailSnap = await getDocs(emailQuery);
+      return emailSnap.docs
+        .map((d) => ({ uid: d.id, ...d.data() } as UserProfile))
+        .filter((u) => u.role === "student");
+    }
+
+    return [];
   } catch (err) {
     console.error("Lỗi tìm kiếm học sinh:", err);
     return [];
@@ -758,7 +822,10 @@ export async function searchRegisteredStudents(queryStr: string, maxResults: num
  * Thử tạo tài khoản đăng nhập Firebase Auth cho học sinh qua instance phụ
  * (Tránh làm thay đổi session/đăng xuất giáo viên hiện tại)
  */
-async function createAuthStudentAccount(email: string, pass: string): Promise<string | null> {
+async function createAuthStudentAccount(
+  email: string,
+  pass: string
+): Promise<{ uid: string | null; emailInUse?: boolean; error?: string }> {
   try {
     const { initializeApp, deleteApp } = await import("firebase/app");
     const { getAuth, createUserWithEmailAndPassword } = await import("firebase/auth");
@@ -769,34 +836,120 @@ async function createAuthStudentAccount(email: string, pass: string): Promise<st
       const cred = await createUserWithEmailAndPassword(tempAuth, email, pass);
       const uid = cred.user.uid;
       await deleteApp(tempApp);
-      return uid;
+      return { uid };
     } catch (err: any) {
       await deleteApp(tempApp).catch(() => {});
-      console.warn("Khởi tạo Firebase Auth:", err?.code || err?.message);
-      return null;
+      const code = err?.code || "";
+      console.warn("Khởi tạo Firebase Auth:", code || err?.message);
+      return {
+        uid: null,
+        emailInUse: code === "auth/email-already-in-use",
+        error: err?.message,
+      };
     }
-  } catch {
-    return null;
+  } catch (err: any) {
+    return { uid: null, error: err?.message };
   }
 }
 
 /**
- * Tự động sinh tên đăng nhập, mật khẩu và email cho học sinh
+ * Nạp tập username, email và mã học sinh liên quan (theo tiền tố tên / mã / email) để tránh quét toàn bộ collection users
+ */
+async function loadExistingStudentIndex(items?: StudentImportItem[]): Promise<{
+  usedUsernames: Set<string>;
+  existingByCode: Map<string, { uid: string; data: any }>;
+  existingByEmail: Map<string, { uid: string; data: any }>;
+}> {
+  const usedUsernames = new Set<string>();
+  const existingByCode = new Map<string, { uid: string; data: any }>();
+  const existingByEmail = new Map<string, { uid: string; data: any }>();
+
+  try {
+    const usersRef = collection(db, "users");
+    if (!items || items.length === 0) {
+      return { usedUsernames, existingByCode, existingByEmail };
+    }
+
+    const baseNames = Array.from(
+      new Set(items.map((it) => generateBaseUsernameFromName(it.name || "")).filter(Boolean))
+    );
+    await Promise.all(
+      baseNames.map(async (base) => {
+        const snap = await getDocs(
+          query(usersRef, where("username", ">=", base), where("username", "<=", `${base}\uf8ff`))
+        );
+        snap.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (data.username) {
+            usedUsernames.add(String(data.username).trim().toLowerCase());
+          }
+        });
+      })
+    );
+
+    const codes = Array.from(
+      new Set(items.map((it) => it.studentCode?.trim().toUpperCase()).filter((v): v is string => Boolean(v)))
+    );
+    for (let i = 0; i < codes.length; i += 30) {
+      const chunk = codes.slice(i, i + 30);
+      const snap = await getDocs(query(usersRef, where("studentCode", "in", chunk)));
+      snap.forEach((docSnap) => {
+        const data = docSnap.data();
+        if (data.studentCode) {
+          existingByCode.set(String(data.studentCode).trim().toUpperCase(), {
+            uid: docSnap.id,
+            data,
+          });
+        }
+        if (data.username) {
+          usedUsernames.add(String(data.username).trim().toLowerCase());
+        }
+      });
+    }
+
+    const emails = Array.from(
+      new Set(items.map((it) => it.email?.trim().toLowerCase()).filter((v): v is string => Boolean(v)))
+    );
+    for (let i = 0; i < emails.length; i += 30) {
+      const chunk = emails.slice(i, i + 30);
+      const snap = await getDocs(query(usersRef, where("email", "in", chunk)));
+      snap.forEach((docSnap) => {
+        const data = docSnap.data();
+        if (data.email) {
+          existingByEmail.set(String(data.email).trim().toLowerCase(), {
+            uid: docSnap.id,
+            data,
+          });
+        }
+        if (data.username) {
+          usedUsernames.add(String(data.username).trim().toLowerCase());
+        }
+      });
+    }
+  } catch (err) {
+    console.warn("Lỗi nạp danh sách username hiện có:", err);
+  }
+
+  return { usedUsernames, existingByCode, existingByEmail };
+}
+
+/**
+ * Tự động sinh tên đăng nhập từ tên học sinh, mật khẩu từ ngày sinh và email nội bộ
  */
 export function generateStudentCredentials(
   name: string,
-  studentCode?: string,
-  dob?: string
+  _studentCode?: string,
+  dob?: string,
+  usedUsernames?: Set<string>
 ): { username: string; password: string; email: string } {
-  const username = generateStudentUsername(name, studentCode);
+  const username = generateStudentUsername(name, usedUsernames);
   const password = formatDobToPassword(dob);
-  const cleanCode = studentCode?.trim().toLowerCase().replace(/[^a-z0-9]/g, "") || username;
-  const email = `${cleanCode}@lms.local`;
+  const email = `${username}@lms.local`;
   return { username, password, email };
 }
 
 /**
- * Tạo mới hoặc cập nhật một tài khoản học sinh vào Firestore & hệ thống xác thực
+ * Tạo mới hoặc cập nhật một tài khoản học sinh vào Firestore & Firebase Auth
  */
 export async function createStudentUser(
   studentData: {
@@ -805,47 +958,93 @@ export async function createStudentUser(
     dob?: string;
     className?: string;
     classId?: string;
+    username?: string;
     password?: string;
     email?: string;
     gender?: string;
     phone?: string;
   },
-  teacherId?: string
+  teacherId?: string,
+  sharedIndex?: {
+    usedUsernames: Set<string>;
+    existingByCode: Map<string, { uid: string; data: any }>;
+    existingByEmail: Map<string, { uid: string; data: any }>;
+  }
 ): Promise<UserProfile> {
-  const creds = generateStudentCredentials(studentData.name, studentData.studentCode, studentData.dob);
-  const finalUsername = studentData.studentCode
-    ? studentData.studentCode.trim().toLowerCase().replace(/[^a-z0-9]/g, "")
-    : creds.username;
-  const finalPassword = studentData.password?.trim() || creds.password;
-  const finalEmail = studentData.email?.trim().toLowerCase() || `${finalUsername}@lms.local`;
-  const code = studentData.studentCode?.trim().toUpperCase() || `HS${Math.floor(1000 + Math.random() * 9000)}`;
+  const index =
+    sharedIndex ||
+    (await loadExistingStudentIndex([
+      {
+        name: studentData.name,
+        studentCode: studentData.studentCode || "",
+        email: studentData.email,
+        username: studentData.username,
+      },
+    ]));
+  const trimmedName = studentData.name.trim();
+  const rawCode = studentData.studentCode?.trim().toUpperCase() || "";
+  const explicitEmail = studentData.email?.trim().toLowerCase() || "";
+  const finalPassword = studentData.password?.trim() || formatDobToPassword(studentData.dob);
 
-  // Kiểm tra xem đã có học sinh với mã học sinh, username hoặc email này chưa
-  let existingUid: string | null = null;
-  let prevClassIds: string[] = [];
-  try {
-    const userQ = query(collection(db, "users"), where("studentCode", "==", code));
-    const userSnap = await getDocs(userQ);
-    if (!userSnap.empty) {
-      existingUid = userSnap.docs[0].id;
-      prevClassIds = userSnap.docs[0].data()?.classIds || [];
-    } else {
-      const emailQ = query(collection(db, "users"), where("email", "==", finalEmail));
-      const emailSnap = await getDocs(emailQ);
-      if (!emailSnap.empty) {
-        existingUid = emailSnap.docs[0].id;
-        prevClassIds = emailSnap.docs[0].data()?.classIds || [];
+  // Kiểm tra xem học sinh đã tồn tại (trùng mã HS và trùng tên, hoặc trùng email truyền vào)
+  const matchedByCode = rawCode ? index.existingByCode.get(rawCode) : undefined;
+  const matchedByEmail = explicitEmail ? index.existingByEmail.get(explicitEmail) : undefined;
+  const existingRecord =
+    matchedByCode && matchedByCode.data?.name?.trim().toLowerCase() === trimmedName.toLowerCase()
+      ? matchedByCode
+      : matchedByEmail;
+
+  let uid = existingRecord ? existingRecord.uid : "";
+  let prevClassIds: string[] = existingRecord
+    ? Array.isArray(existingRecord.data?.classIds)
+      ? existingRecord.data.classIds
+      : []
+    : [];
+
+  let finalUsername = "";
+  let finalEmail = "";
+
+  if (existingRecord) {
+    finalUsername =
+      existingRecord.data?.username || generateBaseUsernameFromName(trimmedName);
+    finalEmail = explicitEmail || existingRecord.data?.email || `${finalUsername}@lms.local`;
+  } else {
+    const baseUsername = studentData.username?.trim()
+      ? studentData.username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "") ||
+        generateBaseUsernameFromName(trimmedName)
+      : generateBaseUsernameFromName(trimmedName);
+
+    finalUsername = index.usedUsernames.has(baseUsername)
+      ? appendRandomDigitsToUsername(baseUsername, index.usedUsernames)
+      : baseUsername;
+
+    // Tạo tài khoản trên Firebase Auth, tự động thêm số random nếu email@lms.local đã tồn tại trong Auth
+    for (let attempt = 0; attempt < 8; attempt++) {
+      finalEmail = explicitEmail || `${finalUsername}@lms.local`;
+      const authRes = await createAuthStudentAccount(finalEmail, finalPassword);
+      if (authRes.uid) {
+        uid = authRes.uid;
+        break;
+      }
+      if (authRes.emailInUse && !explicitEmail) {
+        index.usedUsernames.add(finalUsername);
+        finalUsername = appendRandomDigitsToUsername(baseUsername, index.usedUsernames);
+      } else {
+        break;
       }
     }
-  } catch (e) {
-    console.warn("Kiểm tra học sinh tồn tại:", e);
+
+    if (!uid) {
+      uid = `stu_${finalUsername}_${Date.now()}`;
+    }
   }
 
-  let uid = existingUid;
   if (!uid) {
-    const authUid = await createAuthStudentAccount(finalEmail, finalPassword);
-    uid = authUid || `stu_${finalUsername}_${Date.now()}`;
+    uid = `stu_${finalUsername}_${Date.now()}`;
   }
+
+  index.usedUsernames.add(finalUsername);
+  const code = rawCode || `HS${Math.floor(1000 + Math.random() * 9000)}`;
 
   // Lớp hành chính cố định của học sinh trong CSDL chung (ví dụ: 10A1, 10A2)
   const administrativeClassName = studentData.className?.trim() || "";
@@ -857,7 +1056,7 @@ export async function createStudentUser(
 
   const profile: UserProfile = {
     uid,
-    name: studentData.name.trim(),
+    name: trimmedName,
     email: finalEmail,
     role: "student",
     studentCode: code,
@@ -869,11 +1068,17 @@ export async function createStudentUser(
     phone: studentData.phone?.trim() || "",
     className: administrativeClassName,
     classIds,
-    createdAt: new Date().toISOString(),
+    createdAt: existingRecord?.data?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
 
   await setDoc(doc(db, "users", uid), profile, { merge: true });
+
+  // Cập nhật index cho các dòng kế tiếp trong batch
+  index.existingByEmail.set(finalEmail, { uid, data: profile });
+  if (code) {
+    index.existingByCode.set(code, { uid, data: profile });
+  }
 
   // Ghi danh học sinh vào lớp học
   if (targetClassId) {
@@ -889,15 +1094,16 @@ export async function createStudentUser(
 }
 
 /**
- * Nhập danh sách học sinh từ file CSV hoặc Excel vào CSDL dùng chung của toàn trường:
- * - Tự động tạo tài khoản, username và mật khẩu khởi tạo theo ngày sinh
- * - Lưu lớp sinh hoạt hành chính (className: ví dụ 10A1, 10A2, 11B1...) vào hồ sơ học sinh
- * - KHÔNG tự động tách hoặc tạo lớp học phần; toàn bộ học sinh trở thành CSDL dùng chung
- * - Mỗi thầy cô sẽ nhìn thấy danh sách toàn bộ học sinh theo các lớp để thêm vào lớp học phần của mình
+ * Nhập danh sách học sinh từ file CSV hoặc Excel và tự động gán vào lớp học (targetClassId):
+ * - Dùng tên học sinh để tạo username (tự động thêm số random nếu trùng)
+ * - Dùng ngày sinh (ddMMyyyy) làm mật khẩu
+ * - Lưu người dùng vào Firebase Authentication & Firestore users với key lớp (classIds)
+ * - 1 user có thể được gán vào nhiều lớp khác nhau
  */
 export async function importStudentsFromCsvOrExcel(
   items: StudentImportItem[],
-  teacherId: string
+  teacherId: string,
+  targetClassId?: string
 ): Promise<{
   total: number;
   created: number;
@@ -933,6 +1139,7 @@ export async function importStudentsFromCsvOrExcel(
       body: JSON.stringify({
         students: items,
         teacherId,
+        classId: targetClassId,
       }),
     });
 
@@ -962,8 +1169,11 @@ export async function importStudentsFromCsvOrExcel(
     }
   }
   result.classCount = distinctClassNames.size;
+  result.classesCreated = Array.from(distinctClassNames);
 
-  // Duyệt và lưu từng học sinh vào CSDL người dùng dùng chung của trường
+  // Nạp sẵn index username liên quan để kiểm tra trùng lặp chính xác qua từng dòng CSV
+  const sharedIndex = await loadExistingStudentIndex(items);
+
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     try {
@@ -972,22 +1182,36 @@ export async function importStudentsFromCsvOrExcel(
         continue;
       }
 
+      const rawCode = item.studentCode?.trim().toUpperCase() || "";
+      const existedBefore = Boolean(
+        (rawCode &&
+          sharedIndex.existingByCode.get(rawCode)?.data?.name?.trim().toLowerCase() ===
+            item.name.trim().toLowerCase()) ||
+          (item.email?.trim() && sharedIndex.existingByEmail.has(item.email.trim().toLowerCase()))
+      );
+
       const profile = await createStudentUser(
         {
           name: item.name,
           studentCode: item.studentCode,
           dob: item.dob,
           className: item.className?.trim() || "",
-          classId: undefined, // Không tự động gán vào bất kỳ lớp học phần nào
+          classId: targetClassId || item.classId,
+          username: item.username,
           password: item.password,
           email: item.email,
           gender: item.gender,
           phone: item.phone,
         },
-        teacherId
+        teacherId,
+        sharedIndex
       );
 
-      result.created++;
+      if (existedBefore) {
+        result.updated++;
+      } else {
+        result.created++;
+      }
       result.students.push(profile);
     } catch (err: any) {
       result.errors.push(`Dòng ${i + 1} (${item.name}): ${err?.message || "Lỗi xử lý"}`);
@@ -1672,6 +1896,41 @@ export async function getPendingClassRequests(classId: string): Promise<ClassStu
   return list;
 }
 
+export interface TeacherPendingRequestItem extends ClassStudent {
+  classId: string;
+  className: string;
+}
+
+/**
+ * Lấy toàn bộ yêu cầu xin vào lớp đang chờ duyệt thuộc các lớp giáo viên phụ trách
+ */
+export async function getPendingRequestsForTeacher(
+  classes: ClassRoom[]
+): Promise<TeacherPendingRequestItem[]> {
+  if (!classes || classes.length === 0) return [];
+  try {
+    const perClass = await Promise.all(
+      classes.map(async (cls) => {
+        const reqs = await getPendingClassRequests(cls.id);
+        return reqs.map((r) => ({
+          ...r,
+          classId: cls.id,
+          className: cls.name || "Lớp học phần",
+        }));
+      })
+    );
+    return perClass
+      .flat()
+      .sort(
+        (a, b) =>
+          new Date(b.requestedAt || 0).getTime() - new Date(a.requestedAt || 0).getTime()
+      );
+  } catch (err) {
+    console.warn("Lỗi lấy yêu cầu xin vào lớp cho giáo viên:", err);
+    return [];
+  }
+}
+
 /**
  * Giáo viên phê duyệt (Approve) hoặc từ chối (Reject) yêu cầu tham gia lớp
  */
@@ -1760,6 +2019,67 @@ export async function cancelPendingJoinRequest(
   if (snap.exists() && snap.data().status === "pending") {
     const { deleteDoc } = await import("firebase/firestore");
     await deleteDoc(studentMembershipRef);
+  }
+}
+
+export interface StudentJoinRequestItem {
+  classId: string;
+  className: string;
+  joinCode?: string;
+  subject?: string;
+  teacherName: string;
+  status: MemberStatus;
+  requestedAt: any;
+  reviewedAt?: any;
+  rejectionReason?: string | null;
+}
+
+/**
+ * Lấy danh sách các lớp mà học sinh đã gửi yêu cầu tham gia kèm trạng thái (pending/approved/rejected)
+ */
+export async function getStudentJoinRequests(
+  studentId: string
+): Promise<StudentJoinRequestItem[]> {
+  try {
+    const classesSnap = await getDocs(collection(db, "classes"));
+    const items = await Promise.all(
+      classesSnap.docs.map(async (cDoc): Promise<StudentJoinRequestItem | null> => {
+        try {
+          const memDoc = await getDoc(doc(db, "classes", cDoc.id, "students", studentId));
+          if (!memDoc.exists()) return null;
+          const mData = memDoc.data();
+          const st = mData.status as MemberStatus | undefined;
+          // Chỉ lấy những lớp có quy trình gửi yêu cầu (pending, rejected, hoặc approved có requestedAt)
+          if (st !== "pending" && st !== "rejected" && !(st === "approved" && mData.requestedAt)) {
+            return null;
+          }
+          const cData = cDoc.data();
+          return {
+            classId: cDoc.id,
+            className: cData.name || "Lớp học phần",
+            joinCode: cData.joinCode || "",
+            subject: cData.subject || "",
+            teacherName: cData.teacherName || "Giáo viên",
+            status: st,
+            requestedAt: mData.requestedAt || null,
+            reviewedAt: mData.reviewedAt || null,
+            rejectionReason: mData.rejectionReason || null,
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    return items
+      .filter((x): x is StudentJoinRequestItem => x !== null)
+      .sort(
+        (a, b) =>
+          new Date(b.requestedAt || 0).getTime() - new Date(a.requestedAt || 0).getTime()
+      );
+  } catch (err) {
+    console.warn("Lỗi lấy danh sách yêu cầu tham gia lớp của học sinh:", err);
+    return [];
   }
 }
 
@@ -2006,6 +2326,52 @@ export async function deleteQuestionItem(examId: string, qId: string): Promise<v
 }
 
 /**
+ * Cập nhật lại thứ tự (order) cho toàn bộ câu hỏi trong đề sau khi kéo thả
+ */
+export async function reorderExamQuestions(
+  examId: string,
+  orderedQuestionIds: string[]
+): Promise<void> {
+  if (!orderedQuestionIds || orderedQuestionIds.length === 0) return;
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < orderedQuestionIds.length; i += CHUNK_SIZE) {
+    const chunk = orderedQuestionIds.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    chunk.forEach((qId, idx) => {
+      batch.update(doc(db, "exams", examId, "questions", qId), {
+        order: i + idx + 1,
+      });
+    });
+    await batch.commit();
+  }
+  await updateDoc(doc(db, "exams", examId), {
+    updatedAt: new Date().toISOString(),
+  }).catch(() => {});
+}
+
+/**
+ * Lưu đồng bộ toàn bộ thứ tự, tổng số câu và tổng điểm của bộ câu hỏi vào đề thi
+ */
+export async function saveExamQuestionSet(
+  examId: string,
+  questions: Question[]
+): Promise<void> {
+  if (questions.length > 0) {
+    await reorderExamQuestions(
+      examId,
+      questions.map((q) => q.id)
+    );
+  }
+  const totalPoints =
+    Math.round(questions.reduce((acc, q) => acc + (q.points || 1), 0) * 100) / 100;
+  await updateDoc(doc(db, "exams", examId), {
+    questionCount: questions.length,
+    totalPoints,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+/**
  * Cài đặt tổng điểm cho toàn bộ bộ câu hỏi của đề thi và chia đều cho từng câu
  * (Ví dụ: Thang 10 điểm cho 20 câu -> mỗi câu 0.5 điểm; cho 40 câu -> mỗi câu 0.25 điểm)
  */
@@ -2218,10 +2584,49 @@ export async function getAttemptById(attemptId: string): Promise<Attempt | null>
 }
 
 /**
+ * Loại bỏ các trường có giá trị undefined (đệ quy) trước khi ghi vào Firestore
+ */
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    const cleaned: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (v !== undefined) {
+        cleaned[k] = stripUndefined(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
+/**
  * Lưu tiến trình hoặc kết quả làm bài vào Firestore
  */
 export async function saveAttempt(attempt: Attempt): Promise<void> {
-  await setDoc(doc(db, "attempts", attempt.id), attempt, { merge: true });
+  await setDoc(doc(db, "attempts", attempt.id), stripUndefined(attempt), { merge: true });
+}
+
+/**
+ * Lưu nháp đáp án trong lúc học sinh đang làm bài:
+ * Chỉ cập nhật trường answers bằng transaction và tuyệt đối bỏ qua nếu bài đã nộp (submitted),
+ * tránh race-condition ghi đè status/score/submittedAt về trạng thái in_progress.
+ */
+export async function saveAttemptDraftAnswers(
+  attemptId: string,
+  answers: Record<string, any>
+): Promise<void> {
+  const attRef = doc(db, "attempts", attemptId);
+  const cleanAnswers = stripUndefined(answers || {});
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(attRef);
+    if (!snap.exists()) return;
+    const data = snap.data();
+    if (data?.status === "submitted") return;
+    tx.update(attRef, { answers: cleanAnswers });
+  });
 }
 
 /**
@@ -2234,30 +2639,39 @@ export async function submitExamAttemptSecurely(
   answers: Record<string, any>,
   studentInfo?: { name?: string; email?: string; studentCode?: string }
 ): Promise<Attempt> {
+  const cleanAnswers = stripUndefined(answers || {});
+
   // 1. Thử gửi lên máy chủ chấm điểm bảo mật
   try {
     const res = await fetch("/api/submit-attempt", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ attemptId, answers, studentInfo }),
+      body: JSON.stringify({ attemptId, answers: cleanAnswers, studentInfo }),
     });
 
     if (res.ok) {
-      const data = await res.json();
-      if (data.success && data.attempt) {
-        return data.attempt as Attempt;
-      }
-      if (data.error) {
-        throw new Error(data.error);
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        const data = await res.json();
+        if (data.success && data.attempt && data.attempt.status === "submitted") {
+          return data.attempt as Attempt;
+        }
+        if (data.error) {
+          throw new Error(data.error);
+        }
       }
     }
   } catch (apiErr: any) {
     console.warn("Chấm điểm server không phản hồi hoặc gặp lỗi, sử dụng fallback an toàn:", apiErr);
   }
 
-  // 2. Fallback an toàn (khi không kết nối được API server / chạy offline)
+  // 2. Fallback an toàn (khi không kết nối được API server / chạy SPA tĩnh)
   const att = await getAttemptById(attemptId);
   if (!att) throw new Error("Không tìm thấy lượt làm bài để nộp.");
+
+  if (att.status === "submitted") {
+    return att;
+  }
 
   const [exam, questions, answerKeys] = await Promise.all([
     getExamById(att.examId),
@@ -2267,20 +2681,20 @@ export async function submitExamAttemptSecurely(
 
   const { evaluateAttempt } = await import("./grading");
   const shouldReveal = exam?.showAnswers === "afterSubmit";
-  const evalRes = evaluateAttempt(questions, answerKeys, answers, shouldReveal);
+  const evalRes = evaluateAttempt(questions, answerKeys, cleanAnswers, shouldReveal);
 
-  const updatedAttempt: Attempt = {
+  const updatedAttempt: Attempt = stripUndefined({
     ...att,
     status: "submitted",
     submittedAt: new Date().toISOString(),
     studentName: att.studentName || studentInfo?.name || "Học sinh",
     studentEmail: att.studentEmail || studentInfo?.email || "",
     studentCode: att.studentCode || studentInfo?.studentCode || "",
-    answers,
+    answers: cleanAnswers,
     score: evalRes.score,
     maxScore: evalRes.maxScore,
     detail: evalRes.detail,
-  };
+  });
 
   await saveAttempt(updatedAttempt);
   return updatedAttempt;

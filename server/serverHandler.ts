@@ -119,6 +119,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         students: parsed.students || [],
         serviceAccountInput: parsed.serviceAccountInput,
         teacherId: parsed.teacherId,
+        classId: parsed.classId,
       });
       sendJson(200, result);
     } catch (err: any) {

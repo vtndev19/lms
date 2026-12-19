@@ -23,6 +23,7 @@ export interface StudentImportItem {
   studentCode: string;
   dob?: string;
   className?: string;
+  classId?: string;
   gender?: string;
   phone?: string;
   email?: string;
@@ -37,6 +38,8 @@ export interface ClassStudent {
   studentName: string;
   studentEmail?: string;
   studentCode?: string;
+  username?: string;
+  initialPassword?: string;
   className?: string; // Lớp hành chính cố định từ CSDL học sinh dùng chung (ví dụ: 10A1)
   joinedAt?: any;
   status?: MemberStatus;

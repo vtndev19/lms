@@ -19,7 +19,15 @@ export const links: Route.LinksFunction = () => [
   },
   {
     rel: "stylesheet",
-    href: "https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap",
+    href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
+  },
+  {
+    rel: "stylesheet",
+    href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Red+Hat+Mono:wght@500;600;700&display=swap",
+  },
+  {
+    rel: "stylesheet",
+    href: "https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block",
   },
 ];
 
@@ -34,7 +42,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Meta />
         <Links />
       </head>
-      <body className="antialiased bg-slate-50 text-slate-900 font-sans">
+      <body className="antialiased bg-light-surface text-light-on-surface font-body min-h-screen">
         <AuthProvider>{children}</AuthProvider>
         <ScrollRestoration />
         <Scripts />
@@ -49,10 +57,10 @@ export default function App() {
 
 export function HydrateFallback() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50">
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-        <p className="text-sm font-medium text-slate-500">Đang tải hệ thống...</p>
+    <div className="min-h-screen flex items-center justify-center bg-light-surface">
+      <div className="flex flex-col items-center gap-gutter-sm">
+        <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
+        <p className="font-label text-label-md text-light-on-surface-variant">Đang tải hệ thống...</p>
       </div>
     </div>
   );

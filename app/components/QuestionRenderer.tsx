@@ -2,24 +2,26 @@ import React from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import type { Question, QuestionResultDetail } from "../lib/types";
-import { CheckCircle2, XCircle, AlertCircle } from "lucide-react";
 
 interface QuestionRendererProps {
   question: Question;
   index: number;
   mode?: "answering" | "review" | "preview";
-  value?: any; // Học sinh chọn
+  value?: any;
   onChange?: (val: any) => void;
-  resultDetail?: QuestionResultDetail; // Khi review
-  correctAnswer?: any; // Khi xem trước của GV
+  resultDetail?: QuestionResultDetail;
+  correctAnswer?: any;
   explanation?: string;
+  isFlagged?: boolean;
+  onToggleFlag?: () => void;
 }
 
-// Hàm render văn bản có hỗ trợ LaTeX KaTeX dạng $...$ hoặc $$...$$
-export const FormattedMathText: React.FC<{ text: string; className?: string }> = ({ text, className = "" }) => {
+export const FormattedMathText: React.FC<{ text: string; className?: string }> = ({
+  text,
+  className = "",
+}) => {
   if (!text) return null;
 
-  // Tách văn bản theo $...$
   const parts = text.split(/(\$\$[\s\S]*?\$\$|\$[\s\S]*?\$)/g);
 
   return (
@@ -29,9 +31,19 @@ export const FormattedMathText: React.FC<{ text: string; className?: string }> =
           const math = part.slice(2, -2);
           try {
             const html = katex.renderToString(math, { displayMode: true, throwOnError: false });
-            return <span key={i} dangerouslySetInnerHTML={{ __html: html }} className="my-2 block overflow-x-auto" />;
+            return (
+              <span
+                key={i}
+                dangerouslySetInnerHTML={{ __html: html }}
+                className="my-2 block overflow-x-auto"
+              />
+            );
           } catch {
-            return <code key={i} className="font-mono text-indigo-600 bg-slate-100 px-1 py-0.5 rounded">{part}</code>;
+            return (
+              <code key={i} className="font-mono text-light-primary bg-light-surface-container-low px-1 py-0.5">
+                {part}
+              </code>
+            );
           }
         } else if (part.startsWith("$") && part.endsWith("$")) {
           const math = part.slice(1, -1);
@@ -39,7 +51,11 @@ export const FormattedMathText: React.FC<{ text: string; className?: string }> =
             const html = katex.renderToString(math, { displayMode: false, throwOnError: false });
             return <span key={i} dangerouslySetInnerHTML={{ __html: html }} />;
           } catch {
-            return <code key={i} className="font-mono text-indigo-600 bg-slate-100 px-1 py-0.5 rounded">{part}</code>;
+            return (
+              <code key={i} className="font-mono text-light-primary bg-light-surface-container-low px-1 py-0.5">
+                {part}
+              </code>
+            );
           }
         }
         return <span key={i}>{part}</span>;
@@ -57,6 +73,8 @@ export const QuestionRenderer: React.FC<QuestionRendererProps> = ({
   resultDetail,
   correctAnswer,
   explanation,
+  isFlagged,
+  onToggleFlag,
 }) => {
   const isAnswering = mode === "answering";
   const isReview = mode === "review";
@@ -87,68 +105,71 @@ export const QuestionRenderer: React.FC<QuestionRendererProps> = ({
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6 transition-all hover:border-slate-300">
-      {/* Header câu hỏi */}
-      <div className="flex items-start justify-between gap-4 mb-4">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 font-bold text-sm border border-indigo-200/50">
-            {index + 1}
+    <article className="bg-light-surface-container-lowest border border-light-outline-variant rounded-none p-gutter-lg flex flex-col gap-gutter-lg">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-md">
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          <span className="px-gutter-md py-gutter-xs bg-light-primary text-light-on-primary font-label text-label-lg rounded-none tabular-nums">
+            Câu {index + 1}
           </span>
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            {question.type === "single" && "Trắc nghiệm 1 đáp án"}
-            {question.type === "multiple" && "Chọn nhiều đáp án (chia điểm theo ý đúng)"}
-            {question.type === "truefalse" && `Đúng / Sai (${question.options.length || 4} ý - chia đều điểm từng ý)`}
-            {question.type === "short" && "Điền câu trả lời ngắn"}
+          <span className="px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface-variant font-label text-label-sm rounded-none">
+            {question.type === "single" && "Chọn 1 đáp án"}
+            {question.type === "multiple" && "Chọn nhiều đáp án"}
+            {question.type === "truefalse" && `Đúng / Sai (${question.options.length || 4} ý)`}
+            {question.type === "short" && "Trả lời ngắn"}
           </span>
+          {!isReview && (
+            <span className="px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface font-label text-label-sm rounded-none tabular-nums">
+              {question.points} điểm
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-gutter-sm">
           {isReview && resultDetail && (
             <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
+              className={`inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs font-label text-label-sm rounded-none tabular-nums ${
                 resultDetail.earned > 0
                   ? resultDetail.earned === question.points
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : "bg-amber-50 text-amber-700 border border-amber-200"
-                  : "bg-rose-50 text-rose-700 border border-rose-200"
+                    ? "bg-light-success-container text-light-on-success-container"
+                    : "bg-light-warning-container text-light-on-warning-container"
+                  : "bg-light-error-container text-light-on-error-container"
               }`}
             >
-              {resultDetail.earned > 0 ? (
-                <CheckCircle2 className="w-3.5 h-3.5" />
-              ) : (
-                <XCircle className="w-3.5 h-3.5" />
-              )}
+              <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                {resultDetail.earned > 0 ? "check_circle" : "cancel"}
+              </span>
               {resultDetail.earned}/{question.points} điểm
             </span>
           )}
-          {!isReview && (
-            <div className="flex flex-col items-end">
-              <span className="text-xs font-semibold px-2 py-0.5 bg-slate-100 text-slate-600 rounded-md">
-                {question.points} điểm
+
+          {isAnswering && onToggleFlag && (
+            <button
+              type="button"
+              onClick={onToggleFlag}
+              className={`px-gutter-md py-gutter-xs border font-label text-label-md inline-flex items-center gap-gutter-xs rounded-none transition-colors duration-state-change cursor-pointer ${
+                isFlagged
+                  ? "bg-light-warning-container text-light-on-warning-container border-light-warning"
+                  : "bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant hover:bg-light-warning-container hover:text-light-on-warning-container"
+              }`}
+            >
+              <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                flag
               </span>
-              {question.type === "truefalse" && (
-                <span className="text-[10px] text-emerald-600 font-semibold mt-0.5">
-                  +{Math.round((question.points / (question.options.length || 4)) * 100) / 100} đ/ý
-                </span>
-              )}
-              {question.type === "multiple" && (
-                <span className="text-[10px] text-indigo-600 font-semibold mt-0.5">
-                  chia theo ý đúng
-                </span>
-              )}
-            </div>
+              <span>{isFlagged ? "Bỏ đánh dấu" : "Đánh dấu xem lại"}</span>
+            </button>
           )}
         </div>
       </div>
 
-      {/* Nội dung câu hỏi */}
-      <div className="text-slate-800 text-base leading-relaxed font-medium mb-5">
+      {/* Stem */}
+      <div className="font-body text-body-lg text-light-on-surface">
         <FormattedMathText text={question.text} />
       </div>
 
-      {/* Ảnh minh họa nếu có */}
+      {/* Image */}
       {question.imageUrl && (
-        <div className="mb-5 max-w-lg overflow-hidden rounded-xl border border-slate-200">
+        <div className="max-w-lg overflow-hidden border border-light-outline-variant rounded-none">
           <img
             src={question.imageUrl}
             alt="Minh họa"
@@ -159,62 +180,66 @@ export const QuestionRenderer: React.FC<QuestionRendererProps> = ({
         </div>
       )}
 
-      {/* DẠNG 1: SINGLE CHOICE */}
+      {/* DẠNG 1: SINGLE */}
       {question.type === "single" && (
-        <div className="space-y-2.5">
+        <div className="flex flex-col gap-gutter-sm">
           {question.options.map((opt, optIdx) => {
             const isSelected = value === opt.id;
-            const hasCorrectInfo = isReview ? resultDetail?.correct !== undefined : correctAnswer !== undefined;
+            const hasCorrectInfo = isReview
+              ? resultDetail?.correct !== undefined
+              : correctAnswer !== undefined;
             const correctOpt = isReview ? resultDetail?.correct : correctAnswer;
             const isCorrect = hasCorrectInfo && correctOpt === opt.id;
             const displayLabel = String.fromCharCode(65 + optIdx);
 
-            let borderClass = "border-slate-200 hover:border-indigo-300 hover:bg-slate-50/50";
-            let bgClass = "bg-white";
-
-            if (isAnswering) {
-              if (isSelected) {
-                borderClass = "border-indigo-600 ring-2 ring-indigo-500/20";
-                bgClass = "bg-indigo-50/50";
-              }
+            let rowClass =
+              "bg-light-surface border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low";
+            if (isAnswering && isSelected) {
+              rowClass =
+                "bg-light-primary-container border-light-primary text-light-on-primary-container";
             } else if (isReview) {
               if (hasCorrectInfo) {
                 if (isCorrect) {
-                  borderClass = "border-emerald-500 bg-emerald-50/60";
+                  rowClass =
+                    "bg-light-success-container border-light-success text-light-on-success-container";
                 } else if (isSelected && !isCorrect) {
-                  borderClass = "border-rose-400 bg-rose-50/60";
+                  rowClass =
+                    "bg-light-error-container border-light-error text-light-on-error-container";
                 }
-              } else {
-                if (isSelected) {
-                  borderClass = "border-indigo-600 bg-indigo-50/50";
-                }
+              } else if (isSelected) {
+                rowClass =
+                  "bg-light-primary-container border-light-primary text-light-on-primary-container";
               }
+            } else if (mode === "preview" && hasCorrectInfo && isCorrect) {
+              rowClass =
+                "bg-light-success-container border-light-success text-light-on-success-container";
             }
 
             return (
               <label
                 key={opt.id}
                 onClick={() => handleSingleSelect(opt.id)}
-                className={`flex items-start gap-3 p-3.5 rounded-xl border transition-all cursor-pointer ${borderClass} ${bgClass}`}
+                className={`flex items-center justify-between gap-gutter-md p-gutter-md border rounded-none transition-colors duration-state-change ${
+                  isAnswering ? "cursor-pointer" : ""
+                } ${rowClass}`}
               >
-                <div className="pt-0.5">
-                  <div
-                    className={`w-5 h-5 rounded-full border flex items-center justify-center transition-all ${
-                      isSelected
-                        ? "border-indigo-600 bg-indigo-600 text-white"
-                        : "border-slate-300 bg-white"
-                    }`}
-                  >
-                    {isSelected && <div className="w-2 h-2 rounded-full bg-white" />}
+                <div className="flex items-center gap-gutter-md flex-1 min-w-0">
+                  <input
+                    type="radio"
+                    name={`q-${question.id}`}
+                    checked={isSelected}
+                    readOnly
+                    className="w-4 h-4 text-light-primary border-light-outline rounded-none focus:ring-0 shrink-0"
+                  />
+                  <div className="font-body text-body-md flex-1">
+                    <span className="font-label text-label-lg mr-2 uppercase">{displayLabel}.</span>
+                    <FormattedMathText text={opt.text} />
                   </div>
                 </div>
-                <div className="flex-1 text-sm text-slate-800 leading-normal">
-                  <span className="font-semibold text-slate-900 mr-2 uppercase">{displayLabel}.</span>
-                  <FormattedMathText text={opt.text} />
-                </div>
-                {isReview && hasCorrectInfo && isCorrect && (
-                  <span className="text-xs font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Đúng
+
+                {hasCorrectInfo && isCorrect && (
+                  <span className="px-gutter-sm py-gutter-xs bg-light-success text-light-on-success font-label text-label-sm rounded-none shrink-0">
+                    Đúng
                   </span>
                 )}
               </label>
@@ -223,77 +248,84 @@ export const QuestionRenderer: React.FC<QuestionRendererProps> = ({
         </div>
       )}
 
-      {/* DẠNG 2: MULTIPLE CHOICE */}
+      {/* DẠNG 2: MULTIPLE */}
       {question.type === "multiple" && (
-        <div className="space-y-2.5">
+        <div className="flex flex-col gap-gutter-sm">
           {question.options.map((opt, optIdx) => {
             const selectedList = Array.isArray(value) ? value : [];
             const isSelected = selectedList.includes(opt.id);
-            const hasCorrectInfo = isReview ? resultDetail?.correct !== undefined : correctAnswer !== undefined;
+            const hasCorrectInfo = isReview
+              ? resultDetail?.correct !== undefined
+              : correctAnswer !== undefined;
             const correctList: string[] = isReview
-              ? Array.isArray(resultDetail?.correct) ? resultDetail?.correct : []
-              : Array.isArray(correctAnswer) ? correctAnswer : [];
+              ? Array.isArray(resultDetail?.correct)
+                ? resultDetail.correct
+                : []
+              : Array.isArray(correctAnswer)
+              ? correctAnswer
+              : [];
             const isCorrect = hasCorrectInfo && correctList.includes(opt.id);
             const displayLabel = String.fromCharCode(65 + optIdx);
 
-            let borderClass = "border-slate-200 hover:border-indigo-300 hover:bg-slate-50/50";
-            let bgClass = "bg-white";
-
-            if (isAnswering) {
-              if (isSelected) {
-                borderClass = "border-indigo-600 ring-2 ring-indigo-500/20";
-                bgClass = "bg-indigo-50/50";
-              }
+            let rowClass =
+              "bg-light-surface border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low";
+            if (isAnswering && isSelected) {
+              rowClass =
+                "bg-light-primary-container border-light-primary text-light-on-primary-container";
             } else if (isReview) {
               if (hasCorrectInfo) {
                 if (isCorrect) {
-                  borderClass = "border-emerald-500 bg-emerald-50/60";
+                  rowClass =
+                    "bg-light-success-container border-light-success text-light-on-success-container";
                 } else if (isSelected && !isCorrect) {
-                  borderClass = "border-rose-400 bg-rose-50/60";
+                  rowClass =
+                    "bg-light-error-container border-light-error text-light-on-error-container";
                 }
-              } else {
-                if (isSelected) {
-                  borderClass = "border-indigo-600 bg-indigo-50/50";
-                }
+              } else if (isSelected) {
+                rowClass =
+                  "bg-light-primary-container border-light-primary text-light-on-primary-container";
               }
+            } else if (mode === "preview" && hasCorrectInfo && isCorrect) {
+              rowClass =
+                "bg-light-success-container border-light-success text-light-on-success-container";
             }
 
             return (
               <label
                 key={opt.id}
                 onClick={() => handleMultipleSelect(opt.id)}
-                className={`flex items-start gap-3 p-3.5 rounded-xl border transition-all cursor-pointer ${borderClass} ${bgClass}`}
+                className={`flex items-center justify-between gap-gutter-md p-gutter-md border rounded-none transition-colors duration-state-change ${
+                  isAnswering ? "cursor-pointer" : ""
+                } ${rowClass}`}
               >
-                <div className="pt-0.5">
-                  <div
-                    className={`w-5 h-5 rounded-md border flex items-center justify-center transition-all ${
-                      isSelected
-                        ? "border-indigo-600 bg-indigo-600 text-white"
-                        : "border-slate-300 bg-white"
-                    }`}
-                  >
-                    {isSelected && <CheckCircle2 className="w-3.5 h-3.5" />}
+                <div className="flex items-center gap-gutter-md flex-1 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    readOnly
+                    className="w-4 h-4 text-light-primary border-light-outline rounded-none focus:ring-0 shrink-0"
+                  />
+                  <div className="font-body text-body-md flex-1">
+                    <span className="font-label text-label-lg mr-2 uppercase">{displayLabel}.</span>
+                    <FormattedMathText text={opt.text} />
                   </div>
                 </div>
-                <div className="flex-1 text-sm text-slate-800 leading-normal">
-                  <span className="font-semibold text-slate-900 mr-2 uppercase">{displayLabel}.</span>
-                  <FormattedMathText text={opt.text} />
-                </div>
+
                 {isReview && hasCorrectInfo && (
-                  <div className="flex items-center gap-1.5 text-xs">
+                  <div className="flex items-center gap-gutter-xs shrink-0">
                     {isCorrect && isSelected && (
-                      <span className="font-semibold text-emerald-700 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Đúng (+điểm)
+                      <span className="px-gutter-sm py-gutter-xs bg-light-success text-light-on-success font-label text-label-sm rounded-none">
+                        Đúng
                       </span>
                     )}
                     {isCorrect && !isSelected && (
-                      <span className="font-semibold text-amber-700 bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-md flex items-center gap-1">
-                        <AlertCircle className="w-3.5 h-3.5" /> Bỏ sót đáp án đúng
+                      <span className="px-gutter-sm py-gutter-xs bg-light-warning-container text-light-on-warning-container font-label text-label-sm rounded-none">
+                        Bỏ sót
                       </span>
                     )}
                     {!isCorrect && isSelected && (
-                      <span className="font-semibold text-rose-700 bg-rose-100 border border-rose-200 px-2 py-0.5 rounded-md flex items-center gap-1">
-                        <XCircle className="w-3.5 h-3.5" /> Chọn sai
+                      <span className="px-gutter-sm py-gutter-xs bg-light-error text-light-on-error font-label text-label-sm rounded-none">
+                        Chọn sai
                       </span>
                     )}
                   </div>
@@ -304,9 +336,9 @@ export const QuestionRenderer: React.FC<QuestionRendererProps> = ({
         </div>
       )}
 
-      {/* DẠNG 3: TRUE / FALSE (4 Ý) */}
+      {/* DẠNG 3: TRUE / FALSE */}
       {question.type === "truefalse" && (
-        <div className="space-y-3">
+        <div className="flex flex-col gap-gutter-sm">
           {question.options.map((opt) => {
             const letter = opt.id;
             const currentVal = value ? value[letter] : null;
@@ -316,64 +348,54 @@ export const QuestionRenderer: React.FC<QuestionRendererProps> = ({
             return (
               <div
                 key={letter}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/60"
+                className="p-gutter-md border border-light-outline-variant bg-light-surface flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm rounded-none"
               >
-                <div className="flex-1 text-sm text-slate-800 leading-normal">
-                  <span className="font-bold text-slate-900 mr-2 uppercase">{letter})</span>
+                <div className="font-body text-body-md text-light-on-surface flex-1">
+                  <span className="font-label text-label-lg mr-2 uppercase">{letter})</span>
                   <FormattedMathText text={opt.text} />
                 </div>
 
-                <div className="flex items-center gap-2 self-end sm:self-auto">
-                  {/* Nút Đúng */}
+                <div className="flex items-center gap-gutter-xs shrink-0">
                   <button
                     type="button"
                     disabled={!isAnswering}
                     onClick={() => handleTrueFalseToggle(letter, true)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                    className={`px-gutter-md py-gutter-xs border rounded-none font-label text-label-md transition-colors duration-state-change ${
                       currentVal === true
-                        ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
-                        : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                        ? "bg-light-secondary text-light-on-secondary border-light-secondary"
+                        : "bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface"
                     }`}
                   >
                     Đúng
                   </button>
-
-                  {/* Nút Sai */}
                   <button
                     type="button"
                     disabled={!isAnswering}
                     onClick={() => handleTrueFalseToggle(letter, false)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                    className={`px-gutter-md py-gutter-xs border rounded-none font-label text-label-md transition-colors duration-state-change ${
                       currentVal === false
-                        ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
-                        : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                        ? "bg-light-error text-light-on-error border-light-error"
+                        : "bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface"
                     }`}
                   >
                     Sai
                   </button>
 
-                  {/* Khi review hiển thị kết quả ý đó */}
-                  {isReview && expectedVal !== null && expectedVal !== undefined && (
-                    <span
-                      className={`text-xs px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 ${
-                        currentVal === expectedVal
-                          ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
-                          : "bg-rose-100 text-rose-800 border border-rose-200"
-                      }`}
-                    >
-                      {currentVal === expectedVal ? (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Đúng (+{Math.round((question.points / (question.options.length || 4)) * 100) / 100}đ)</span>
-                        </>
-                      ) : (
-                        <>
-                          <XCircle className="w-3.5 h-3.5 text-rose-600" />
-                          <span>Đáp án: {expectedVal ? "Đúng" : "Sai"} (0đ)</span>
-                        </>
-                      )}
-                    </span>
-                  )}
+                  {(isReview || mode === "preview") &&
+                    expectedVal !== null &&
+                    expectedVal !== undefined && (
+                      <span
+                        className={`px-gutter-sm py-gutter-xs font-label text-label-sm rounded-none ${
+                          isReview
+                            ? currentVal === expectedVal
+                              ? "bg-light-success-container text-light-on-success-container"
+                              : "bg-light-error-container text-light-on-error-container"
+                            : "bg-light-surface-container-low text-light-on-surface"
+                        }`}
+                      >
+                        Đáp án: {expectedVal ? "Đúng" : "Sai"}
+                      </span>
+                    )}
                 </div>
               </div>
             );
@@ -383,39 +405,41 @@ export const QuestionRenderer: React.FC<QuestionRendererProps> = ({
 
       {/* DẠNG 4: SHORT ANSWER */}
       {question.type === "short" && (
-        <div className="space-y-3">
-          <div className="relative max-w-md">
-            <input
-              type="text"
-              disabled={!isAnswering}
-              value={value || ""}
-              onChange={handleShortChange}
-              placeholder="Nhập câu trả lời của bạn..."
-              className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 text-sm font-medium disabled:bg-slate-50"
-            />
-          </div>
+        <div className="flex flex-col gap-gutter-sm">
+          <input
+            type="text"
+            disabled={!isAnswering}
+            value={value || ""}
+            onChange={handleShortChange}
+            placeholder="Nhập đáp án ngắn"
+            className="w-full max-w-md px-gutter-md py-gutter-sm bg-light-surface border border-light-outline-variant text-light-on-surface font-mono text-mono-md rounded-none focus:border-light-primary focus:ring-0 disabled:opacity-75"
+          />
 
-          {isReview && resultDetail?.correct && (
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
-              <span className="font-semibold text-slate-900">Các đáp án được chấp nhận: </span>
-              {Array.isArray((resultDetail.correct as any).accepted)
-                ? (resultDetail.correct as any).accepted.join("; ")
-                : String(resultDetail.correct)}
+          {(isReview || mode === "preview") && (resultDetail?.correct || correctAnswer) && (
+            <div className="p-gutter-sm bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface rounded-none">
+              <span className="font-label text-label-md">Đáp án: </span>
+              <span className="font-mono text-mono-md">
+                {Array.isArray(((isReview ? resultDetail?.correct : correctAnswer) as any)?.accepted)
+                  ? ((isReview ? resultDetail?.correct : correctAnswer) as any).accepted.join("; ")
+                  : String(isReview ? resultDetail?.correct : correctAnswer)}
+              </span>
             </div>
           )}
         </div>
       )}
 
-      {/* GIẢI THÍCH (Review mode hoặc Teacher view) */}
+      {/* Lời giải */}
       {(isReview || mode === "preview") && (resultDetail?.explanation || explanation) && (
-        <div className="mt-4 p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-100 text-xs text-indigo-950 flex items-start gap-2.5">
-          <AlertCircle className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+        <div className="p-gutter-md bg-light-primary-container border border-light-outline-variant font-body text-body-sm text-light-on-surface rounded-none flex items-start gap-gutter-sm">
+          <span className="material-symbols-outlined text-headline-sm text-light-primary shrink-0" aria-hidden="true">
+            lightbulb
+          </span>
           <div>
-            <span className="font-bold text-indigo-900 block mb-0.5">Lời giải & Giải thích:</span>
+            <span className="font-label text-label-md block">Lời giải:</span>
             <FormattedMathText text={resultDetail?.explanation || explanation || ""} />
           </div>
         </div>
       )}
-    </div>
+    </article>
   );
 };

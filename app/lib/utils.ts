@@ -110,6 +110,15 @@ export function formatDobToPassword(dob?: string): string {
     return `${day}${month}${year}`;
   }
 
+  // Dạng dd/MM/yy hoặc dd-MM-yy hoặc dd.MM.yy (năm 2 chữ số -> 6 ký tự ddMMyy)
+  const dmyShortMatch = trimmed.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2})$/);
+  if (dmyShortMatch) {
+    const day = dmyShortMatch[1].padStart(2, "0");
+    const month = dmyShortMatch[2].padStart(2, "0");
+    const year = dmyShortMatch[3];
+    return `${day}${month}${year}`;
+  }
+
   // Dạng yyyy-MM-dd hoặc yyyy/MM/dd
   const ymdMatch = trimmed.match(/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$/);
   if (ymdMatch) {
@@ -119,7 +128,7 @@ export function formatDobToPassword(dob?: string): string {
     return `${day}${month}${year}`;
   }
 
-  // Trích xuất các chữ số
+  // Trích xuất các chữ số (Firebase Auth yêu cầu tối thiểu 6 ký tự)
   const digits = trimmed.replace(/\D/g, "");
   if (digits.length >= 6) {
     return digits.slice(0, 8);
@@ -129,22 +138,57 @@ export function formatDobToPassword(dob?: string): string {
 }
 
 /**
- * Tự động tạo tên đăng nhập cho học sinh
- * Ưu tiên mã học sinh (dạng chữ thường không dấu, vd: hs001)
+ * Tạo username gốc không dấu, viết liền từ họ và tên học sinh (vd: "Nguyễn Văn An" -> "nguyenvanan")
  */
-export function generateStudentUsername(name: string, studentCode?: string): string {
-  if (studentCode && studentCode.trim()) {
-    const clean = studentCode.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (clean) return clean;
+export function generateBaseUsernameFromName(name: string): string {
+  const normalized = removeVietnameseTones((name || "").trim())
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, "");
+  const parts = normalized.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "hocsinh";
+  return parts.join("");
+}
+
+/**
+ * Thêm các số ngẫu nhiên vào sau username gốc cho đến khi không trùng với tập đã có
+ */
+export function appendRandomDigitsToUsername(
+  baseUsername: string,
+  existingUsernames?: Set<string>
+): string {
+  const cleanBase =
+    (baseUsername || "hocsinh").toLowerCase().replace(/[^a-z0-9._-]/g, "") || "hocsinh";
+
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const digits =
+      attempt < 50
+        ? Math.floor(100 + Math.random() * 900) // 3 chữ số ngẫu nhiên
+        : Math.floor(1000 + Math.random() * 9000); // 4 chữ số nếu trùng nhiều
+    const candidate = `${cleanBase}${digits}`;
+    if (!existingUsernames || !existingUsernames.has(candidate)) {
+      return candidate;
+    }
   }
 
-  const normalized = removeVietnameseTones(name.trim()).toLowerCase().replace(/[^a-z0-9\s]/g, "");
-  const parts = normalized.split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return `hs_${Math.floor(1000 + Math.random() * 9000)}`;
+  return `${cleanBase}${Date.now().toString().slice(-5)}`;
+}
 
-  const lastName = parts[parts.length - 1];
-  const initials = parts.slice(0, -1).map((p) => p[0]).join("");
-  return `${lastName}${initials}_${Math.floor(100 + Math.random() * 900)}`;
+/**
+ * Tự động tạo tên đăng nhập từ tên học sinh.
+ * Nếu username bị trùng trong danh sách existingUsernames thì tự động thêm các số ngẫu nhiên.
+ */
+export function generateStudentUsername(
+  name: string,
+  existingOrLegacy?: Set<string> | string
+): string {
+  const existingUsernames = existingOrLegacy instanceof Set ? existingOrLegacy : undefined;
+  const base = generateBaseUsernameFromName(name);
+
+  if (!existingUsernames || !existingUsernames.has(base)) {
+    return base;
+  }
+
+  return appendRandomDigitsToUsername(base, existingUsernames);
 }
 
 /**

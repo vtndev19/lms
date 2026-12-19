@@ -24,33 +24,26 @@ export async function gradeAttemptSecurely(payload: GradeAttemptPayload): Promis
   }
 
   const foundKey = findServiceAccountKey();
-  let db: any;
+  const hasServerlessCreds = Boolean(
+    process.env.K_SERVICE ||
+      process.env.FIREBASE_CONFIG ||
+      process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+      process.env.GCLOUD_PROJECT
+  );
 
-  if (foundKey.exists) {
-    const adminApp = getFirebaseAdminApp();
-    db = getAdminFirestore(adminApp);
-  } else {
-    // Nếu chưa có file serviceAccountKey.json, dùng instance Firestore client phía server
-    const { db: clientDb } = await import("../app/lib/firebase");
-    db = clientDb;
+  if (!foundKey.exists && !hasServerlessCreds) {
+    throw new Error("Server Admin SDK chưa được cấu hình, sử dụng fallback client.");
   }
+
+  const adminApp = getFirebaseAdminApp();
+  const db = getAdminFirestore(adminApp);
 
   // 1. Đọc document lượt làm bài
-  let attemptData: Attempt;
-  if (foundKey.exists) {
-    const attSnap = await db.collection("attempts").doc(attemptId).get();
-    if (!attSnap.exists) {
-      throw new Error(`Không tìm thấy lượt làm bài ${attemptId}`);
-    }
-    attemptData = { id: attSnap.id, ...attSnap.data() } as Attempt;
-  } else {
-    const { doc, getDoc } = await import("firebase/firestore");
-    const attSnap = await getDoc(doc(db, "attempts", attemptId));
-    if (!attSnap.exists()) {
-      throw new Error(`Không tìm thấy lượt làm bài ${attemptId}`);
-    }
-    attemptData = { id: attSnap.id, ...attSnap.data() } as Attempt;
+  const attSnap = await db.collection("attempts").doc(attemptId).get();
+  if (!attSnap.exists) {
+    throw new Error(`Không tìm thấy lượt làm bài ${attemptId}`);
   }
+  const attemptData = { id: attSnap.id, ...attSnap.data() } as Attempt;
 
   // Nếu bài đã nộp trước đó, trả về kết quả hiện tại tránh nộp đè
   if (attemptData.status === "submitted") {
@@ -63,40 +56,20 @@ export async function gradeAttemptSecurely(payload: GradeAttemptPayload): Promis
   }
 
   // 2. Đọc thông tin đề thi, danh sách câu hỏi và đáp án an toàn trên server
-  let exam: Exam | null = null;
-  let questions: Question[] = [];
-  const answerKeys: Record<string, AnswerKey> = {};
-
-  if (foundKey.exists) {
-    const eSnap = await db.collection("exams").doc(examId).get();
-    if (!eSnap.exists) {
-      throw new Error("Không tìm thấy đề thi tương ứng");
-    }
-    exam = { id: eSnap.id, ...eSnap.data() } as Exam;
-
-    const qSnap = await db.collection("exams").doc(examId).collection("questions").get();
-    questions = qSnap.docs.map((d: any) => ({ id: d.id, ...d.data() } as Question));
-
-    const kSnap = await db.collection("exams").doc(examId).collection("answerKeys").get();
-    kSnap.docs.forEach((d: any) => {
-      answerKeys[d.id] = { id: d.id, ...d.data() } as AnswerKey;
-    });
-  } else {
-    const { doc, getDoc, collection, getDocs } = await import("firebase/firestore");
-    const eSnap = await getDoc(doc(db, "exams", examId));
-    if (!eSnap.exists()) {
-      throw new Error("Không tìm thấy đề thi tương ứng");
-    }
-    exam = { id: eSnap.id, ...eSnap.data() } as Exam;
-
-    const qSnap = await getDocs(collection(db, "exams", examId, "questions"));
-    questions = qSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Question));
-
-    const kSnap = await getDocs(collection(db, "exams", examId, "answerKeys"));
-    kSnap.docs.forEach((d) => {
-      answerKeys[d.id] = { id: d.id, ...d.data() } as AnswerKey;
-    });
+  const eSnap = await db.collection("exams").doc(examId).get();
+  if (!eSnap.exists) {
+    throw new Error("Không tìm thấy đề thi tương ứng");
   }
+  const exam = { id: eSnap.id, ...eSnap.data() } as Exam;
+
+  const qSnap = await db.collection("exams").doc(examId).collection("questions").get();
+  const questions = qSnap.docs.map((d: any) => ({ id: d.id, ...d.data() } as Question));
+
+  const kSnap = await db.collection("exams").doc(examId).collection("answerKeys").get();
+  const answerKeys: Record<string, AnswerKey> = {};
+  kSnap.docs.forEach((d: any) => {
+    answerKeys[d.id] = { id: d.id, ...d.data() } as AnswerKey;
+  });
 
   // Sắp xếp câu hỏi theo thứ tự order
   questions.sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -120,12 +93,7 @@ export async function gradeAttemptSecurely(payload: GradeAttemptPayload): Promis
   };
 
   // 4. Ghi kết quả điểm số vào Firestore từ server
-  if (foundKey.exists) {
-    await db.collection("attempts").doc(attemptId).set(updatedAttempt, { merge: true });
-  } else {
-    const { doc, setDoc } = await import("firebase/firestore");
-    await setDoc(doc(db, "attempts", attemptId), updatedAttempt, { merge: true });
-  }
+  await db.collection("attempts").doc(attemptId).set(updatedAttempt, { merge: true });
 
   return {
     success: true,

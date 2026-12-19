@@ -4,17 +4,6 @@ import { parseQuestionsExcel } from "../lib/parseExcel";
 import { downloadQuestionTemplateExcel } from "../lib/exportExcel";
 import type { QuestionImportItem } from "../lib/types";
 import { QuestionRenderer } from "./QuestionRenderer";
-import {
-  Upload,
-  FileSpreadsheet,
-  FileCode,
-  AlertTriangle,
-  CheckCircle2,
-  X,
-  Download,
-  ArrowRight,
-  RotateCcw,
-} from "lucide-react";
 
 interface ImportDialogProps {
   isOpen: boolean;
@@ -129,7 +118,6 @@ export const ImportDialog: React.FC<ImportDialogProps> = ({
     try {
       await onImport(parseResult.questions, importMode);
       onClose();
-      // Reset
       setStep(1);
       setParseResult(null);
       setFileName("");
@@ -144,17 +132,20 @@ export const ImportDialog: React.FC<ImportDialogProps> = ({
     parseResult?.questions.reduce((acc, q) => acc + (q.points || 1), 0) || 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center">
-              <Upload className="w-5 h-5" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-gutter-md bg-slate-900/40">
+      <div className="bg-light-surface-container-lowest shadow-sm border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden rounded-none">
+        <div className="flex items-center justify-between px-gutter-lg py-gutter-md border-b border-light-outline-variant bg-light-surface">
+          <div className="flex items-center gap-gutter-sm">
+            <div className="w-9 h-9 bg-light-primary text-light-on-primary flex items-center justify-center rounded-none">
+              <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                upload_file
+              </span>
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">Import câu hỏi từ file</h2>
-              <p className="text-xs text-slate-500">
+              <h2 className="font-headline text-headline-sm text-light-on-surface">
+                Import câu hỏi từ file
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
                 Bước {step}/3: {step === 1 ? "Chọn file" : step === 2 ? "Kiểm tra & Xem trước" : "Xác nhận lưu"}
               </p>
             </div>
@@ -162,120 +153,108 @@ export const ImportDialog: React.FC<ImportDialogProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl"
+            aria-label="Đóng"
+            className="w-8 h-8 hover:bg-light-surface-container-low text-light-on-surface-variant flex items-center justify-center rounded-none cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+              close
+            </span>
           </button>
         </div>
 
-        {/* Body content */}
-        <div className="p-6 overflow-y-auto flex-1">
-          {/* BƯỚC 1: CHỌN FILE */}
+        <div className="p-gutter-lg overflow-y-auto flex-1">
           {step === 1 && (
-            <div className="space-y-6">
-              {/* Dropzone */}
-              <label className="border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-slate-50/50 hover:bg-indigo-50/30 rounded-2xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all group">
+            <div className="flex flex-col gap-gutter-md">
+              <label className="border border-dashed border-light-outline bg-light-surface hover:bg-light-surface-container-low p-gutter-xl flex flex-col items-center justify-center text-center cursor-pointer transition-colors duration-state-change rounded-none">
                 <input
                   type="file"
                   accept=".json,.xlsx,.xls"
                   onChange={handleFileChange}
                   className="hidden"
                 />
-                <div className="w-14 h-14 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-                  <Upload className="w-7 h-7" />
-                </div>
-                <span className="font-bold text-slate-800 text-sm mb-1">
-                  Nhấp để tải lên hoặc kéo thả file vào đây
+                <span className="material-symbols-outlined text-headline-lg text-action-add mb-gutter-xs" aria-hidden="true">
+                  upload_file
                 </span>
-                <span className="text-xs text-slate-400 mb-4">
-                  Hỗ trợ file JSON (.json) hoặc Excel (.xlsx, .xls)
+                <span className="font-label text-label-lg text-light-on-surface mb-gutter-xs">
+                  Chọn hoặc kéo thả file câu hỏi
                 </span>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-600">
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" /> Excel (.xlsx)
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-600">
-                    <FileCode className="w-3.5 h-3.5 text-amber-600" /> JSON (.json)
-                  </span>
-                </div>
+                <span className="font-body text-body-sm text-light-on-surface-variant">
+                  Hỗ trợ .json, .xlsx, .xls
+                </span>
               </label>
 
-              {/* Tải file mẫu */}
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
-                <span className="text-xs font-bold text-slate-700 block mb-2.5">
-                  Tải file mẫu định dạng chuẩn:
+              <div className="bg-light-surface border border-light-outline-variant p-gutter-md rounded-none flex flex-wrap items-center justify-between gap-gutter-sm">
+                <span className="font-label text-label-md text-light-on-surface">
+                  File mẫu
                 </span>
-                <div className="flex flex-wrap gap-2.5">
+                <div className="flex flex-wrap gap-gutter-xs">
                   <button
                     type="button"
                     onClick={handleDownloadExcelTemplate}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 hover:border-emerald-500 hover:text-emerald-700 rounded-xl text-xs font-bold text-slate-700 shadow-xs transition-colors"
+                    className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-light-surface-container-lowest border border-light-outline-variant hover:bg-light-surface-container-low font-label text-label-md text-light-on-surface rounded-none cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5 text-emerald-600" />
-                    File mẫu Excel (.xlsx)
+                    <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                      download
+                    </span>
+                    <span>Mẫu Excel (.xlsx)</span>
                   </button>
                   <a
                     href="/templates/mau_cauhoi.json"
                     download="mau_cauhoi.json"
-                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 hover:border-amber-500 hover:text-amber-700 rounded-xl text-xs font-bold text-slate-700 shadow-xs transition-colors"
+                    className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-light-surface-container-lowest border border-light-outline-variant hover:bg-light-surface-container-low font-label text-label-md text-light-on-surface rounded-none"
                   >
-                    <Download className="w-3.5 h-3.5 text-amber-600" />
-                    File mẫu JSON (.json)
+                    <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                      download
+                    </span>
+                    <span>Mẫu JSON (.json)</span>
                   </a>
                 </div>
               </div>
             </div>
           )}
 
-          {/* BƯỚC 2: KIỂM TRA & XEM TRƯỚC */}
           {step === 2 && parseResult && (
-            <div className="space-y-5">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                  <span>File: <strong className="text-slate-900">{fileName}</strong></span>
-                </div>
+            <div className="flex flex-col gap-gutter-md">
+              <div className="flex items-center justify-between pb-gutter-sm border-b border-light-outline-variant">
+                <span className="font-label text-label-md text-light-on-surface">{fileName}</span>
                 <button
                   type="button"
                   onClick={() => setStep(1)}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800"
+                  className="inline-flex items-center gap-gutter-xs font-label text-label-md text-action-add hover:underline cursor-pointer"
                 >
-                  <RotateCcw className="w-3 h-3" /> Chọn file khác
+                  <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                    refresh
+                  </span>
+                  <span>Chọn file khác</span>
                 </button>
               </div>
 
-              {/* Thông báo lỗi nếu có */}
               {!parseResult.valid ? (
-                <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900">
-                  <div className="flex items-center gap-2 mb-2 font-bold text-sm text-rose-800">
-                    <AlertTriangle className="w-4 h-4 text-rose-600" />
-                    Phát hiện {parseResult.errors.length} lỗi trong file:
+                <div className="p-gutter-md bg-light-error-container text-light-on-error-container rounded-none">
+                  <div className="flex items-center gap-gutter-xs mb-gutter-xs font-label text-label-lg">
+                    <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                      error
+                    </span>
+                    <span>Phát hiện {parseResult.errors.length} lỗi</span>
                   </div>
-                  <ul className="space-y-1 text-xs text-rose-700 list-disc list-inside max-h-48 overflow-y-auto">
+                  <ul className="space-y-1 font-body text-body-sm list-disc list-inside max-h-48 overflow-y-auto">
                     {parseResult.errors.map((err, i) => (
                       <li key={i}>{err.message}</li>
                     ))}
                   </ul>
-                  <p className="mt-3 text-[11px] text-rose-600 italic">
-                    Vui lòng chỉnh sửa lại file theo đúng định dạng mẫu và tải lên lại.
-                  </p>
                 </div>
               ) : (
-                <div className="space-y-4">
-                  {/* Tóm tắt thành công */}
-                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                      <div>
-                        <span className="font-bold text-sm block">File hợp lệ 100%!</span>
-                        <span className="text-xs text-emerald-700">
-                          Sẵn sàng import {parseResult.questions.length} câu hỏi (Tổng {totalPoints} điểm)
-                        </span>
-                      </div>
-                    </div>
+                <div className="flex flex-col gap-gutter-md">
+                  <div className="p-gutter-md bg-light-success-container text-light-on-success-container flex items-center gap-gutter-sm rounded-none">
+                    <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                      check_circle
+                    </span>
+                    <span className="font-label text-label-md tabular-nums">
+                      Hợp lệ: {parseResult.questions.length} câu hỏi • Tổng {totalPoints} điểm
+                    </span>
                   </div>
 
-                  {/* Danh sách preview các câu */}
-                  <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                  <div className="flex flex-col gap-gutter-sm max-h-80 overflow-y-auto">
                     {parseResult.questions.map((q, idx) => (
                       <QuestionRenderer
                         key={idx}
@@ -303,94 +282,105 @@ export const ImportDialog: React.FC<ImportDialogProps> = ({
             </div>
           )}
 
-          {/* BƯỚC 3: XÁC NHẬN CHẾ ĐỘ */}
           {step === 3 && parseResult && (
-            <div className="space-y-5">
-              <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-100">
-                <h4 className="font-bold text-sm text-indigo-950 mb-1">Xác nhận chế độ Import</h4>
-                <p className="text-xs text-indigo-700">
-                  Đề hiện tại đang có <strong>{currentQuestionCount}</strong> câu hỏi. Chọn cách thức áp dụng danh sách mới gồm <strong>{parseResult.questions.length}</strong> câu:
+            <div className="flex flex-col gap-gutter-md">
+              <div>
+                <h4 className="font-headline text-headline-sm text-light-on-surface">
+                  Chế độ Import
+                </h4>
+                <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                  {currentQuestionCount} câu hiện có • {parseResult.questions.length} câu mới
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
                 <label
                   onClick={() => setImportMode("append")}
-                  className={`p-4 rounded-2xl border-2 cursor-pointer transition-all ${
+                  className={`p-gutter-md border cursor-pointer rounded-none transition-colors duration-state-change ${
                     importMode === "append"
-                      ? "border-indigo-600 bg-indigo-50/40 shadow-xs"
-                      : "border-slate-200 hover:border-slate-300"
+                      ? "border-light-primary bg-light-primary-container"
+                      : "border-light-outline-variant bg-light-surface hover:bg-light-surface-container-low"
                   }`}
                 >
-                  <div className="flex items-center gap-2 mb-1.5">
+                  <div className="flex items-center gap-gutter-sm">
                     <input
                       type="radio"
                       name="importMode"
                       checked={importMode === "append"}
                       onChange={() => setImportMode("append")}
-                      className="text-indigo-600"
+                      className="text-light-primary rounded-none focus:ring-0"
                     />
-                    <span className="font-bold text-sm text-slate-900">Thêm vào cuối (Khuyến nghị)</span>
+                    <div>
+                      <span className="font-label text-label-lg text-light-on-surface block">
+                        Thêm vào cuối
+                      </span>
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        Giữ câu cũ, nối thêm câu mới
+                      </span>
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-500 pl-5">
-                    Giữ nguyên {currentQuestionCount} câu hiện có, nối thêm {parseResult.questions.length} câu mới vào sau.
-                  </p>
                 </label>
 
                 <label
                   onClick={() => setImportMode("replace")}
-                  className={`p-4 rounded-2xl border-2 cursor-pointer transition-all ${
+                  className={`p-gutter-md border cursor-pointer rounded-none transition-colors duration-state-change ${
                     importMode === "replace"
-                      ? "border-rose-500 bg-rose-50/40 shadow-xs"
-                      : "border-slate-200 hover:border-slate-300"
+                      ? "border-light-error bg-light-error-container"
+                      : "border-light-outline-variant bg-light-surface hover:bg-light-surface-container-low"
                   }`}
                 >
-                  <div className="flex items-center gap-2 mb-1.5">
+                  <div className="flex items-center gap-gutter-sm">
                     <input
                       type="radio"
                       name="importMode"
                       checked={importMode === "replace"}
                       onChange={() => setImportMode("replace")}
-                      className="text-rose-600"
+                      className="text-light-error rounded-none focus:ring-0"
                     />
-                    <span className="font-bold text-sm text-rose-900">Ghi đè toàn bộ</span>
+                    <div>
+                      <span className="font-label text-label-lg text-light-on-surface block">
+                        Ghi đè toàn bộ
+                      </span>
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        Thay thế câu hỏi cũ
+                      </span>
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-500 pl-5">
-                    Xóa toàn bộ câu hỏi cũ của đề thi này và thay thế bằng danh sách mới.
-                  </p>
                 </label>
               </div>
             </div>
           )}
         </div>
 
-        {/* Footer Buttons */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-slate-100 bg-slate-50/50">
+        <div className="flex items-center justify-between px-gutter-lg py-gutter-md border-t border-light-outline-variant bg-light-surface-container-low">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-bold text-slate-600 hover:text-slate-800 rounded-xl"
+            className="px-gutter-md py-gutter-xs border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-md text-light-on-surface rounded-none cursor-pointer"
           >
             Hủy bỏ
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-gutter-sm">
             {step === 2 && parseResult?.valid && (
               <button
                 type="button"
                 onClick={() => setStep(3)}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-100 transition-all"
+                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm bg-light-primary text-light-on-primary font-label text-label-md rounded-none cursor-pointer"
               >
-                Tiếp tục bước 3 <ArrowRight className="w-3.5 h-3.5" />
+                <span>Tiếp tục</span>
+                <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+                  arrow_forward
+                </span>
               </button>
             )}
 
             {step === 3 && (
-              <div className="flex items-center gap-2">
+              <>
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl"
+                  className="px-gutter-md py-gutter-sm border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-md text-light-on-surface rounded-none cursor-pointer"
                 >
                   Quay lại
                 </button>
@@ -398,11 +388,11 @@ export const ImportDialog: React.FC<ImportDialogProps> = ({
                   type="button"
                   disabled={submitting}
                   onClick={handleConfirmImport}
-                  className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-100 transition-all disabled:opacity-50"
+                  className="px-gutter-lg py-gutter-sm bg-light-success text-light-on-success font-label text-label-md rounded-none disabled:opacity-50 cursor-pointer"
                 >
                   {submitting ? "Đang xử lý..." : "Xác nhận Import"}
                 </button>
-              </div>
+              </>
             )}
           </div>
         </div>

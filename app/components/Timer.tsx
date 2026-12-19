@@ -1,13 +1,17 @@
-import React, { useEffect, useState } from "react";
-import { Clock, AlertTriangle } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
 
 interface TimerProps {
-  deadline: any; // Date, string, or timestamp
+  deadline: any;
   onExpire?: () => void;
 }
 
 export const Timer: React.FC<TimerProps> = ({ deadline, onExpire }) => {
   const [timeLeftMs, setTimeLeftMs] = useState<number | null>(null);
+  const onExpireRef = useRef(onExpire);
+
+  useEffect(() => {
+    onExpireRef.current = onExpire;
+  }, [onExpire]);
 
   useEffect(() => {
     if (!deadline) {
@@ -32,7 +36,7 @@ export const Timer: React.FC<TimerProps> = ({ deadline, onExpire }) => {
     const initialDiff = deadlineDate.getTime() - Date.now();
     if (initialDiff <= 0) {
       setTimeLeftMs(0);
-      if (onExpire) onExpire();
+      if (onExpireRef.current) onExpireRef.current();
       return;
     }
     setTimeLeftMs(initialDiff);
@@ -44,20 +48,22 @@ export const Timer: React.FC<TimerProps> = ({ deadline, onExpire }) => {
       if (diff <= 0) {
         setTimeLeftMs(0);
         clearInterval(interval);
-        if (onExpire) onExpire();
+        if (onExpireRef.current) onExpireRef.current();
       } else {
         setTimeLeftMs(diff);
       }
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [deadline, onExpire]);
+  }, [deadline]);
 
   if (timeLeftMs === null) {
     return (
-      <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 text-xs font-semibold">
-        <Clock className="w-4 h-4 text-slate-400" />
-        <span>Không giới hạn giờ</span>
+      <div className="px-gutter-md py-gutter-xs bg-light-surface-container-low border border-light-outline-variant flex items-center gap-gutter-xs rounded-none">
+        <span className="material-symbols-outlined text-headline-sm text-light-on-surface-variant" aria-hidden="true">
+          timer
+        </span>
+        <span className="font-label text-label-md text-light-on-surface-variant">Không giới hạn</span>
       </div>
     );
   }
@@ -73,27 +79,23 @@ export const Timer: React.FC<TimerProps> = ({ deadline, onExpire }) => {
       ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
       : `${pad(minutes)}:${pad(seconds)}`;
 
-  const isCritical = totalSec <= 60; // Dưới 1 phút
-  const isWarning = totalSec <= 300 && !isCritical; // Dưới 5 phút
+  const isCritical = totalSec <= 60;
+  const isWarning = totalSec <= 300 && !isCritical;
 
   return (
     <div
-      className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-sm font-bold border transition-all ${
+      className={`px-gutter-md py-gutter-xs border flex items-center gap-gutter-xs rounded-none ${
         isCritical
-          ? "bg-rose-50 text-rose-700 border-rose-300 animate-pulse shadow-sm shadow-rose-100"
+          ? "bg-light-error-container text-light-on-error-container border-light-error animate-pulse"
           : isWarning
-          ? "bg-amber-50 text-amber-700 border-amber-300"
-          : "bg-slate-100 text-slate-800 border-slate-200"
+          ? "bg-light-warning-container text-light-on-warning-container border-light-warning"
+          : "bg-light-surface-container-low text-light-on-surface border-light-outline-variant"
       }`}
     >
-      {isCritical ? (
-        <AlertTriangle className="w-4 h-4 text-rose-600 animate-bounce" />
-      ) : (
-        <Clock className={`w-4 h-4 ${isWarning ? "text-amber-600" : "text-indigo-600"}`} />
-      )}
-      <span className="font-mono tracking-wider">{timeFormatted}</span>
-      {isWarning && <span className="text-[11px] font-medium hidden sm:inline">(Sắp hết giờ)</span>}
-      {isCritical && <span className="text-[11px] font-bold text-rose-600 hidden sm:inline">(Khẩn cấp!)</span>}
+      <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
+        {isCritical ? "warning" : "timer"}
+      </span>
+      <span className="font-mono text-mono-md tabular-nums">{timeFormatted}</span>
     </div>
   );
 };

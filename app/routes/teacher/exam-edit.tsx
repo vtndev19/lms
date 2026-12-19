@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router";
-import { Navbar } from "../../components/Navbar";
+import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
 import { useAuth } from "../../context/AuthContext";
 import { getExamById, saveExam, getClasses, distributeExamPoints } from "../../lib/db";
@@ -121,50 +121,50 @@ export default function TeacherExamEditPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-light-surface flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
       </div>
     );
   }
 
   return (
     <ProtectedRoute allowedRole="teacher">
-      <div className="min-h-screen bg-slate-50 flex flex-col">
-        <Navbar />
-
-        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="flex items-center justify-between mb-6">
+      <AppShell>
+        <main className="flex-1 min-w-0 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-gutter-lg">
+          <div className="flex items-center justify-between mb-4">
             <Link
               to="/t/exams"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 transition-colors"
+              className="inline-flex items-center gap-1.5 text-label-lg font-bold text-light-primary hover:underline"
             >
-              <ArrowLeft className="w-4 h-4" /> Quay lại danh sách đề
+              <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+              Quay lại danh sách đề
             </Link>
 
             {!isNew && (
               <Link
                 to={`/t/exams/${id}/questions`}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold text-xs transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-action-add-container text-on-action-add-container hover:bg-action-add hover:text-on-action-add font-bold text-xs transition-colors"
               >
-                <HelpCircle className="w-4 h-4" /> Soạn câu hỏi cho đề này
+                <span className="material-symbols-outlined text-[16px]">quiz</span>
+                Soạn câu hỏi cho đề này
               </Link>
             )}
           </div>
 
-          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-6 sm:p-8">
-            <h1 className="text-xl font-black text-slate-900 mb-1">
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg">
+            <h1 className="font-headline text-display-lg font-bold text-light-on-surface mb-1">
               {isNew ? "Tạo Đề Trắc Nghiệm Mới" : "Cấu Hình Đề Thi"}
             </h1>
-            <p className="text-xs text-slate-500 mb-6">
-              Thiết lập các thông số về thời gian, đối tượng giao bài và chính sách xem đáp án
+            <p className="text-body-sm text-light-on-surface-variant mb-6 pb-4 border-b border-light-outline-variant">
+              Thiết lập thông số đề thi
             </p>
 
             <form onSubmit={handleSubmit} className="space-y-6">
               {/* Tiêu đề & Mô tả */}
               <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Tiêu đề đề thi <span className="text-rose-500">*</span>
+                  <label className="block text-label-md font-bold text-light-on-surface mb-1.5">
+                    Tiêu đề đề thi <span className="text-light-error">*</span>
                   </label>
                   <input
                     type="text"
@@ -172,12 +172,12 @@ export default function TeacherExamEditPage() {
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="Ví dụ: Kiểm tra 15 phút Tin học Đại số Boole..."
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    className="w-full px-3.5 py-2 border border-light-outline-variant bg-light-surface text-body-sm focus:outline-none focus:border-light-primary"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-label-md font-bold text-light-on-surface mb-1.5">
                     Mô tả hoặc hướng dẫn làm bài
                   </label>
                   <textarea
@@ -185,18 +185,18 @@ export default function TeacherExamEditPage() {
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="Nhập hướng dẫn, yêu cầu dành cho học sinh trước khi bắt đầu..."
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    className="w-full px-3.5 py-2 border border-light-outline-variant bg-light-surface text-body-sm focus:outline-none focus:border-light-primary"
                   />
                 </div>
               </div>
 
               {/* Lớp được giao */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-2">
+                <label className="block text-label-md font-bold text-light-on-surface mb-2">
                   Giao cho các lớp học phần
                 </label>
                 {classes.length === 0 ? (
-                  <p className="text-xs text-amber-600 bg-amber-50 p-3 rounded-xl border border-amber-200">
+                  <p className="text-xs text-on-warning-container bg-light-warning-container p-3 font-semibold">
                     Chưa có lớp nào. Hãy vào mục "Lớp học" để tạo lớp trước!
                   </p>
                 ) : (
@@ -208,14 +208,14 @@ export default function TeacherExamEditPage() {
                           key={cls.id}
                           type="button"
                           onClick={() => handleToggleClass(cls.id)}
-                          className={`p-3 rounded-2xl border text-left transition-all ${
+                          className={`p-3 border text-left transition-colors cursor-pointer ${
                             selected
-                              ? "bg-indigo-50 border-indigo-500 text-indigo-900 shadow-xs"
-                              : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
+                              ? "bg-action-add-container border-action-add text-on-action-add-container"
+                              : "bg-light-surface border-light-outline-variant text-light-on-surface-variant hover:border-light-primary"
                           }`}
                         >
-                          <span className="font-bold text-xs block">{cls.name}</span>
-                          <span className="text-[10px] text-slate-400">
+                          <span className="font-bold text-xs block text-light-on-surface">{cls.name}</span>
+                          <span className="font-mono text-xs opacity-80">
                             Mã: {cls.joinCode}
                           </span>
                         </button>
@@ -226,9 +226,9 @@ export default function TeacherExamEditPage() {
               </div>
 
               {/* Cấu hình thời gian & Lần làm */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-5 rounded-2xl bg-slate-50/70 border border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-gutter-md bg-light-surface border border-light-outline-variant">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-label-md font-bold text-light-on-surface mb-1.5">
                     Thời lượng (phút)
                   </label>
                   <input
@@ -238,16 +238,13 @@ export default function TeacherExamEditPage() {
                     onChange={(e) =>
                       setDurationMin(e.target.value ? parseInt(e.target.value) : null)
                     }
-                    placeholder="Bỏ trống nếu không giới hạn"
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                    placeholder="Không giới hạn"
+                    className="w-full px-3.5 py-2 border border-light-outline-variant text-body-sm bg-light-surface-container-lowest focus:outline-none focus:border-light-primary font-mono tabular-nums"
                   />
-                  <span className="text-[10px] text-slate-400 mt-1 block">
-                    Để trống nếu không giới hạn
-                  </span>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-label-md font-bold text-light-on-surface mb-1.5">
                     Số lần làm tối đa
                   </label>
                   <input
@@ -255,21 +252,18 @@ export default function TeacherExamEditPage() {
                     min="1"
                     value={maxAttempts}
                     onChange={(e) => setMaxAttempts(parseInt(e.target.value) || 1)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full px-3.5 py-2 border border-light-outline-variant text-body-sm bg-light-surface-container-lowest focus:outline-none focus:border-light-primary font-mono tabular-nums"
                   />
-                  <span className="text-[10px] text-slate-400 mt-1 block">
-                    Mặc định: 1 lần
-                  </span>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-label-md font-bold text-light-on-surface mb-1.5">
                     Trạng thái đề thi
                   </label>
                   <select
                     value={status}
                     onChange={(e) => setStatus(e.target.value as ExamStatus)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full px-3.5 py-2 border border-light-outline-variant text-body-sm bg-light-surface-container-lowest focus:outline-none focus:border-light-primary"
                   >
                     <option value="draft">Bản nháp (HS chưa thấy)</option>
                     <option value="published">Đã xuất bản (HS được làm)</option>
@@ -279,17 +273,17 @@ export default function TeacherExamEditPage() {
               </div>
 
               {/* Cài đặt Thang điểm Đề thi & Chia đều */}
-              <div className="p-5 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-3">
+              <div className="p-gutter-md bg-light-warning-container space-y-3">
                 <div className="flex items-center gap-2">
-                  <Calculator className="w-4 h-4 text-amber-700" />
-                  <span className="font-bold text-xs text-amber-950 uppercase tracking-wider">
-                    Thang điểm đề thi & Phân bổ điểm
+                  <span className="material-symbols-outlined text-[18px] text-on-warning-container">calculate</span>
+                  <span className="font-bold text-xs text-on-warning-container uppercase tracking-wider">
+                    Thang điểm đề thi &amp; Phân bổ điểm
                   </span>
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                   <div className="w-full sm:w-48">
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-label-md font-bold text-light-on-surface mb-1">
                       Tổng điểm đề thi
                     </label>
                     <div className="relative">
@@ -300,28 +294,28 @@ export default function TeacherExamEditPage() {
                         step="0.1"
                         value={totalPoints}
                         onChange={(e) => setTotalPoints(parseFloat(e.target.value) || 0)}
-                        className="w-full pl-3.5 pr-12 py-2 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 bg-white"
+                        className="w-full pl-3.5 pr-12 py-2 border border-light-outline-variant text-sm font-mono font-bold text-light-on-surface bg-light-surface-container-lowest focus:outline-none focus:border-light-primary tabular-nums"
                       />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-light-on-surface-variant">
                         điểm
                       </span>
                     </div>
                   </div>
 
                   <div className="flex-1 space-y-1">
-                    <span className="text-xs font-semibold text-slate-700 block">
+                    <span className="text-xs font-bold text-light-on-surface block">
                       Chọn nhanh thang điểm:
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {[10, 20, 50, 100].map((val) => (
                         <button
                           key={val}
                           type="button"
                           onClick={() => setTotalPoints(val)}
-                          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                          className={`px-3 py-1 border text-xs font-mono font-bold transition-colors cursor-pointer tabular-nums ${
                             totalPoints === val
-                              ? "bg-amber-600 text-white shadow-xs"
-                              : "bg-white hover:bg-slate-100 border border-slate-200 text-slate-700"
+                              ? "bg-slate-900 text-on-slate-900 border-slate-900"
+                              : "bg-light-surface-container-lowest hover:bg-light-surface-container border-light-outline-variant text-light-on-surface"
                           }`}
                         >
                           {val} điểm
@@ -332,29 +326,25 @@ export default function TeacherExamEditPage() {
                 </div>
 
                 {!isNew && (
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer pt-1">
+                  <label className="flex items-center gap-2 text-xs font-bold text-light-on-surface cursor-pointer pt-1">
                     <input
                       type="checkbox"
                       checked={autoDistribute}
                       onChange={(e) => setAutoDistribute(e.target.checked)}
-                      className="w-4 h-4 rounded text-amber-600"
+                      className="w-4 h-4 accent-slate-900"
                     />
                     <span>
-                      Tự động chia đều thang điểm này cho tất cả câu hỏi của đề thi khi lưu
+                      Chia đều thang điểm cho tất cả câu hỏi
                     </span>
                   </label>
                 )}
-
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  💡 Điểm số sẽ được chia đều cho tất cả câu hỏi. Riêng câu <strong>Chọn nhiều</strong> và <strong>Đúng/Sai</strong> tiếp tục được chia nhỏ điểm cho từng ý.
-                </p>
               </div>
 
               {/* Xáo trộn & Chính sách xem đáp án */}
               <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Chính sách hiển thị đáp án đúng & lời giải
+                  <label className="block text-label-md font-bold text-light-on-surface mb-1.5">
+                    Chính sách hiển thị đáp án đúng &amp; lời giải
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {[
@@ -366,10 +356,10 @@ export default function TeacherExamEditPage() {
                         key={p.id}
                         type="button"
                         onClick={() => setShowAnswers(p.id as ShowAnswersPolicy)}
-                        className={`p-3 rounded-xl border text-xs font-bold transition-all text-center ${
+                        className={`p-3 border text-xs font-bold transition-colors text-center cursor-pointer ${
                           showAnswers === p.id
-                            ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
-                            : "bg-white text-slate-600 border-slate-200"
+                            ? "bg-light-primary text-light-on-primary border-light-primary"
+                            : "bg-light-surface text-light-on-surface-variant border-light-outline-variant hover:text-light-on-surface"
                         }`}
                       >
                         {p.label}
@@ -379,22 +369,22 @@ export default function TeacherExamEditPage() {
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 pt-2">
-                  <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-800 cursor-pointer">
+                  <label className="flex items-center gap-2.5 text-xs font-semibold text-light-on-surface cursor-pointer">
                     <input
                       type="checkbox"
                       checked={shuffleQuestions}
                       onChange={(e) => setShuffleQuestions(e.target.checked)}
-                      className="w-4 h-4 rounded text-indigo-600"
+                      className="w-4 h-4 accent-slate-900"
                     />
                     Xáo trộn thứ tự câu hỏi cho từng học sinh
                   </label>
 
-                  <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-800 cursor-pointer">
+                  <label className="flex items-center gap-2.5 text-xs font-semibold text-light-on-surface cursor-pointer">
                     <input
                       type="checkbox"
                       checked={shuffleOptions}
                       onChange={(e) => setShuffleOptions(e.target.checked)}
-                      className="w-4 h-4 rounded text-indigo-600"
+                      className="w-4 h-4 accent-slate-900"
                     />
                     Xáo trộn thứ tự các phương án lựa chọn
                   </label>
@@ -402,27 +392,27 @@ export default function TeacherExamEditPage() {
               </div>
 
               {/* Submit Buttons */}
-              <div className="flex items-center justify-end gap-3 pt-6 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-6 border-t border-light-outline-variant">
                 <button
                   type="button"
                   onClick={() => navigate("/t/exams")}
-                  className="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-50 transition-colors"
+                  className="px-5 py-2.5 border border-light-outline-variant text-light-on-surface-variant font-bold text-xs hover:bg-light-surface transition-colors cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-200 transition-all disabled:opacity-50"
+                  className="inline-flex items-center gap-2 px-6 py-2.5 bg-action-add hover:bg-action-add-hover text-on-action-add font-bold text-xs transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  <Save className="w-4 h-4" />
+                  <span className="material-symbols-outlined text-[16px]">save</span>
                   {saving ? "Đang lưu..." : isNew ? "Tiếp tục soạn câu hỏi" : "Lưu thay đổi"}
                 </button>
               </div>
             </form>
           </div>
         </main>
-      </div>
+      </AppShell>
     </ProtectedRoute>
   );
 }

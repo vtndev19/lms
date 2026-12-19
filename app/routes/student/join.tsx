@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router";
-import { Navbar } from "../../components/Navbar";
+import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -105,40 +105,39 @@ export default function StudentJoinClassPage() {
 
   return (
     <ProtectedRoute allowedRole="student">
-      <div className="min-h-screen bg-slate-50 flex flex-col">
-        <Navbar />
-
-        <main className="flex-1 max-w-xl w-full mx-auto px-4 py-10 flex flex-col justify-start">
+      <AppShell>
+        <main className="flex-1 min-w-0 max-w-xl w-full mx-auto px-4 py-gutter-lg flex flex-col justify-start">
           <Link
             to="/s"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 transition-colors mb-6 self-start"
+            className="inline-flex items-center gap-1.5 text-label-lg font-bold text-light-primary hover:underline mb-4 self-start"
           >
-            <ArrowLeft className="w-4 h-4" /> Quay lại danh sách lớp & bài tập
+            <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+            Quay lại danh sách lớp &amp; bài tập
           </Link>
 
           {/* Card Nhập mã lớp */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 p-8 shadow-xs text-center mb-6">
-            <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center mx-auto mb-4">
-              <PlusCircle className="w-7 h-7" />
+          <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg text-center mb-gutter-md">
+            <div className="w-11 h-11 bg-action-add-container text-on-action-add-container flex items-center justify-center mx-auto mb-4">
+              <span className="material-symbols-outlined text-[24px]">add_box</span>
             </div>
 
-            <h1 className="text-xl font-black text-slate-900 tracking-tight mb-2">
-              Xin tham gia Lớp học phần
+            <h1 className="font-headline text-headline-lg font-bold text-light-on-surface tracking-tight mb-1">
+              Tham gia Lớp học phần
             </h1>
-            <p className="text-xs text-slate-500 mb-6">
-              Nhập mã 6 ký tự do giáo viên cung cấp. Khi gửi mã thành công, giáo viên phụ trách lớp sẽ nhận được yêu cầu để phê duyệt.
+            <p className="text-body-sm text-light-on-surface-variant mb-6">
+              Nhập mã 6 ký tự từ giáo viên
             </p>
 
             {error && (
-              <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2 text-left">
-                <AlertCircle className="w-4 h-4 shrink-0" />
+              <div className="mb-4 p-3 bg-light-error-container text-on-error-container text-xs flex items-center gap-2 text-left font-semibold">
+                <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
                 <span>{error}</span>
               </div>
             )}
 
             {success && (
-              <div className="mb-4 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2 text-left">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <div className="mb-4 p-3 bg-light-success-container text-on-success-container text-xs flex items-center gap-2 text-left font-semibold">
+                <span className="material-symbols-outlined text-[18px] shrink-0">check_circle</span>
                 <span>{success}</span>
               </div>
             )}
@@ -152,15 +151,15 @@ export default function StudentJoinClassPage() {
                   autoFocus
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder="MÃ 6 KÝ TỰ"
-                  className="w-full text-center tracking-widest font-mono font-black text-2xl uppercase px-4 py-3 rounded-2xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-slate-50/50"
+                  placeholder="Nhập mã 6 ký tự"
+                  className="w-full h-11 text-center tracking-widest font-mono font-bold text-lg uppercase px-4 border border-light-outline-variant focus:outline-none focus:border-light-primary bg-light-surface tabular-nums placeholder:font-sans placeholder:text-xs placeholder:font-semibold placeholder:tracking-normal placeholder:normal-case placeholder:text-light-on-surface-variant"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md shadow-indigo-200 transition-all disabled:opacity-50"
+                className="w-full h-10 px-4 bg-action-add hover:bg-action-add-hover text-on-action-add font-label text-label-lg font-bold transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {loading ? "Đang gửi yêu cầu..." : "Gửi yêu cầu tham gia lớp"}
               </button>
@@ -169,41 +168,39 @@ export default function StudentJoinClassPage() {
 
           {/* Danh sách yêu cầu đang chờ duyệt */}
           {pendingClasses.length > 0 && (
-            <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs">
-              <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
+            <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md">
+              <div className="flex items-center justify-between mb-4 pb-3 border-b border-light-outline-variant">
                 <div className="flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-amber-500" />
-                  <h3 className="font-bold text-slate-800 text-xs">
-                    Lớp đang chờ thầy/cô phê duyệt ({pendingClasses.length})
+                  <span className="material-symbols-outlined text-[18px] text-light-warning">schedule</span>
+                  <h3 className="font-headline text-headline-sm font-bold text-light-on-surface">
+                    Chờ phê duyệt (<span className="tabular-nums">{pendingClasses.length}</span>)
                   </h3>
                 </div>
-                <span className="text-[10px] text-slate-400 font-medium">
-                  Tự động cập nhật khi được duyệt
-                </span>
               </div>
 
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {pendingClasses.map((item) => (
                   <div
                     key={item.classId}
-                    className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 flex items-center justify-between gap-3"
+                    className="p-3.5 bg-light-surface border border-light-outline-variant flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center font-bold text-xs shrink-0">
-                        <School className="w-4 h-4" />
+                      <div className="w-9 h-9 bg-light-warning-container text-on-warning-container flex items-center justify-center shrink-0">
+                        <span className="material-symbols-outlined text-[18px]">school</span>
                       </div>
                       <div>
-                        <h4 className="font-bold text-slate-900 text-xs">
+                        <h4 className="font-bold text-light-on-surface text-xs">
                           {item.className}
                         </h4>
-                        <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                        <div className="flex items-center gap-2 text-xs text-light-on-surface-variant mt-0.5">
                           <span className="flex items-center gap-1">
-                            <GraduationCap className="w-3 h-3 text-slate-400" />
+                            <span className="material-symbols-outlined text-[13px]">person</span>
                             {item.teacherName}
                           </span>
                           <span>•</span>
-                          <span className="inline-flex items-center gap-1 text-amber-600 font-medium bg-amber-50 px-2 py-0.5 rounded-full text-[10px]">
-                            <Clock className="w-3 h-3" /> Đang chờ duyệt
+                          <span className="inline-flex items-center gap-1 text-on-warning-container font-bold bg-light-warning-container px-2 py-0.5 text-xs">
+                            <span className="material-symbols-outlined text-[12px]">schedule</span>
+                            Đang chờ duyệt
                           </span>
                         </div>
                       </div>
@@ -213,10 +210,10 @@ export default function StudentJoinClassPage() {
                       type="button"
                       disabled={cancellingId === item.classId}
                       onClick={() => handleCancelPending(item.classId)}
-                      className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-slate-500 font-semibold text-[11px] transition-colors flex items-center gap-1 disabled:opacity-50"
+                      className="px-3 py-1.5 border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container hover:text-on-error-container hover:border-light-error text-light-on-surface-variant font-bold text-xs transition-colors flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                       title="Hủy yêu cầu xin vào lớp này"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <span className="material-symbols-outlined text-[14px]">delete</span>
                       <span>{cancellingId === item.classId ? "Đang hủy..." : "Hủy"}</span>
                     </button>
                   </div>
@@ -225,7 +222,7 @@ export default function StudentJoinClassPage() {
             </div>
           )}
         </main>
-      </div>
+      </AppShell>
     </ProtectedRoute>
   );
 }

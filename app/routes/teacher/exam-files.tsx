@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams, Link } from "react-router";
-import { Navbar } from "../../components/Navbar";
+import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
 import { FileUploader } from "../../components/FileUploader";
 import { FileList } from "../../components/FileList";
@@ -49,49 +49,53 @@ export default function TeacherExamFilesPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-light-surface flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
       </div>
     );
   }
 
   return (
     <ProtectedRoute allowedRole="teacher">
-      <div className="min-h-screen bg-slate-50 flex flex-col">
-        <Navbar />
-
-        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <AppShell>
+        <main className="flex-1 min-w-0 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-gutter-lg">
           <Link
             to="/t/exams"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 transition-colors mb-4"
+            className="inline-flex items-center gap-1.5 text-label-lg font-bold text-light-primary hover:underline mb-4"
           >
-            <ArrowLeft className="w-4 h-4" /> Quay lại danh sách đề
+            <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+            Quay lại danh sách đề
           </Link>
 
-          <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center justify-between pb-gutter-md mb-gutter-md border-b border-light-outline-variant">
             <div>
-              <h1 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-                <Paperclip className="w-6 h-6 text-indigo-600" />
-                Quản lý file đính kèm: {exam?.title}
+              <span className="inline-block text-xs font-bold uppercase tracking-wider text-light-on-surface-variant mb-1">
+                GIÁO VIÊN • TÀI LIỆU ĐÍNH KÈM
+              </span>
+              <h1 className="font-headline text-display-lg font-bold text-light-on-surface tracking-tight flex items-center gap-2.5">
+                <span className="material-symbols-outlined text-[24px] text-action-add">attach_file</span>
+                File đính kèm: {exam?.title}
               </h1>
-              <p className="text-xs text-slate-500 mt-1">
-                Upload đề bài định dạng PDF, Word, Excel hoặc Ảnh để học sinh xem và tải về
+              <p className="text-body-sm text-light-on-surface-variant mt-1">
+                Tài liệu đề bài
               </p>
             </div>
           </div>
 
-          <div className="space-y-6">
+          <div className="space-y-gutter-md">
             {/* Uploader Box */}
-            <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs">
-              <h3 className="font-bold text-slate-900 text-sm mb-3">Tải lên tài liệu mới</h3>
+            <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md">
+              <h3 className="font-headline text-headline-sm font-bold text-light-on-surface mb-3">
+                Tải lên tài liệu mới
+              </h3>
               <FileUploader onUpload={handleUpload} maxSizeMB={20} />
             </div>
 
             {/* Files List */}
-            <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-slate-900 text-sm">
-                  Danh sách file đã đính kèm ({exam?.files?.length || 0})
+            <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md space-y-4">
+              <div className="flex items-center justify-between pb-2 border-b border-light-outline-variant">
+                <h3 className="font-headline text-headline-sm font-bold text-light-on-surface">
+                  Danh sách file đã đính kèm (<span className="font-mono tabular-nums">{exam?.files?.length || 0}</span>)
                 </h3>
               </div>
 
@@ -103,7 +107,7 @@ export default function TeacherExamFilesPage() {
             </div>
           </div>
         </main>
-      </div>
+      </AppShell>
     </ProtectedRoute>
   );
 }

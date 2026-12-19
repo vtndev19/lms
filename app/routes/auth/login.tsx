@@ -131,25 +131,27 @@ export default function LoginPage() {
 
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-light-surface text-light-on-surface flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-body">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="inline-flex w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-500 items-center justify-center text-white shadow-xl shadow-indigo-500/20 mb-3">
-          <GraduationCap className="w-8 h-8" />
+        <div className="inline-flex w-12 h-12 bg-slate-900 items-center justify-center text-white mb-3">
+          <span className="material-symbols-outlined text-[26px]">fact_check</span>
         </div>
-        <h2 className="text-2xl font-black text-white tracking-tight">Hệ Thống LMS Trắc Nghiệm</h2>
-        <p className="mt-1 text-xs text-indigo-200">
-          Đăng nhập tài khoản để vào phòng thi hoặc quản lý đề
+        <h2 className="font-headline text-display-lg font-bold text-light-on-surface tracking-tight">
+          Hệ Thống LMS Trắc Nghiệm
+        </h2>
+        <p className="mt-1 text-body-sm text-light-on-surface-variant">
+          Đăng nhập tài khoản
         </p>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
-        <div className="bg-white/95 backdrop-blur-md py-8 px-6 shadow-2xl rounded-3xl sm:px-10 border border-white/20">
+      <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
+        <div className="bg-light-surface-container-lowest py-gutter-lg px-gutter-md sm:px-gutter-lg border border-light-outline-variant">
           {/* NÚT ĐĂNG NHẬP BẰNG GMAIL / GOOGLE */}
           <button
             type="button"
             disabled={googleLoading}
             onClick={handleGoogleLogin}
-            className="w-full py-3 px-4 rounded-2xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-3 hover:border-slate-400 hover:shadow-md disabled:opacity-60 cursor-pointer"
+            className="w-full py-2.5 px-4 bg-light-surface hover:bg-light-surface-container border border-light-outline-variant text-light-on-surface font-bold text-sm transition-colors flex items-center justify-center gap-3 disabled:opacity-60 cursor-pointer"
           >
             <GoogleIcon />
             <span>{googleLoading ? "Đang kết nối Google..." : "Đăng nhập bằng Gmail (Google)"}</span>
@@ -158,18 +160,18 @@ export default function LoginPage() {
           {/* Dòng phân cách */}
           <div className="relative my-6">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200" />
+              <div className="w-full border-t border-light-outline-variant" />
             </div>
             <div className="relative flex justify-center text-xs">
-              <span className="px-3 bg-white text-slate-400 font-semibold uppercase tracking-wider">
+              <span className="px-3 bg-light-surface-container-lowest text-light-on-surface-variant font-bold uppercase tracking-wider text-xs">
                 hoặc đăng nhập bằng Tên tài khoản
               </span>
             </div>
           </div>
 
           {error && (
-            <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="mb-4 p-3 bg-light-error-container text-on-error-container text-xs flex items-start gap-2 font-semibold">
+              <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
               <span className="leading-relaxed">{error}</span>
             </div>
           )}
@@ -177,8 +179,8 @@ export default function LoginPage() {
           {/* Form đăng nhập tên tài khoản / mật khẩu */}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Tên đăng nhập (Username) hoặc Email
+              <label className="block text-label-md font-bold text-light-on-surface mb-1">
+                Tên đăng nhập hoặc Email
               </label>
               <div className="relative">
                 <input
@@ -190,23 +192,22 @@ export default function LoginPage() {
                   autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Ví dụ: nguyenvana, hs1001 hoặc email..."
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
+                  placeholder="Tên đăng nhập hoặc email..."
+                  className="w-full pl-10 pr-3.5 py-2 border border-light-outline-variant text-body-sm focus:outline-none focus:border-light-primary bg-light-surface"
                 />
-                <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                  person
+                </span>
               </div>
-              <p className="mt-1 text-[11px] text-slate-400">
-                Học sinh nhập Tên đăng nhập hoặc Mã HS do thầy cô cấp (không cần gõ đuôi email)
-              </p>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-bold text-slate-700">Mật khẩu</label>
+                <label className="text-label-md font-bold text-light-on-surface">Mật khẩu</label>
                 <button
                   type="button"
                   onClick={() => setShowForgotModal(true)}
-                  className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                  className="text-xs font-bold text-action-add hover:underline cursor-pointer"
                 >
                   Quên mật khẩu?
                 </button>
@@ -219,14 +220,16 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
+                  className="w-full px-3.5 py-2 pr-10 border border-light-outline-variant text-body-sm focus:outline-none focus:border-light-primary bg-light-surface"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-light-on-surface-variant hover:text-light-on-surface p-1 cursor-pointer"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  <span className="material-symbols-outlined text-[18px]">
+                    {showPassword ? "visibility_off" : "visibility"}
+                  </span>
                 </button>
               </div>
             </div>
@@ -234,17 +237,16 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-lg shadow-indigo-500/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50 mt-1 cursor-pointer"
+              className="w-full py-2.5 px-4 bg-light-primary hover:bg-light-primary-hover text-light-on-primary font-bold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 mt-1 cursor-pointer"
             >
-              <LogIn className="w-4 h-4" />
+              <span className="material-symbols-outlined text-[18px]">login</span>
               {loading ? "Đang xác thực..." : "Đăng nhập"}
             </button>
           </form>
 
-
-          <div className="mt-6 text-center text-xs text-slate-500">
+          <div className="mt-6 pt-4 border-t border-light-outline-variant text-center text-xs text-light-on-surface-variant">
             Chưa có tài khoản?{" "}
-            <Link to="/register" className="font-bold text-indigo-600 hover:text-indigo-800">
+            <Link to="/register" className="font-bold text-action-add hover:underline">
               Đăng ký ngay
             </Link>
           </div>
@@ -253,46 +255,47 @@ export default function LoginPage() {
 
       {/* Modal Quên mật khẩu */}
       {showForgotModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md p-6 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40">
+          <div className="bg-light-surface-container-lowest shadow-sm border border-slate-200 w-full max-w-md p-gutter-lg">
+            <div className="flex items-center justify-between pb-3 border-b border-light-outline-variant mb-4">
               <div className="flex items-center gap-2">
-                <Mail className="w-5 h-5 text-indigo-600" />
-                <h3 className="font-bold text-slate-900 text-base">Khôi phục mật khẩu</h3>
+                <span className="material-symbols-outlined text-[20px] text-action-add">mail</span>
+                <div>
+                  <h3 className="font-headline text-headline-sm font-bold text-light-on-surface">
+                    Khôi phục mật khẩu
+                  </h3>
+                  <p className="text-xs text-light-on-surface-variant">Nhận liên kết qua Email</p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowForgotModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1 text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
             </div>
 
-            <p className="text-xs text-slate-500 mb-4">
-              Nhập địa chỉ email tài khoản của bạn để nhận liên kết khôi phục mật khẩu. (Học sinh sử dụng tên đăng nhập nội bộ xin liên hệ giáo viên để được cấp lại mật khẩu).
-            </p>
-
             {resetStatus && (
               <div
-                className={`mb-4 p-3 rounded-xl text-xs flex items-start gap-2 ${
+                className={`mb-4 p-3 text-xs flex items-start gap-2 font-semibold ${
                   resetStatus.startsWith("Đã gửi")
-                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                    : "bg-rose-50 text-rose-800 border border-rose-200"
+                    ? "bg-light-success-container text-on-success-container"
+                    : "bg-light-error-container text-on-error-container"
                 }`}
               >
-                {resetStatus.startsWith("Đã gửi") ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                )}
+                <span className="material-symbols-outlined text-[18px] shrink-0">
+                  {resetStatus.startsWith("Đã gửi") ? "check_circle" : "error"}
+                </span>
                 <span>{resetStatus}</span>
               </div>
             )}
 
             <form onSubmit={handleSendReset} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Địa chỉ Email</label>
+                <label className="block text-label-md font-bold text-light-on-surface mb-1">
+                  Địa chỉ Email
+                </label>
                 <input
                   type="email"
                   required
@@ -300,22 +303,22 @@ export default function LoginPage() {
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
                   placeholder="email@example.com"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="w-full px-3.5 py-2 border border-light-outline-variant bg-light-surface text-body-sm focus:outline-none focus:border-light-primary"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-light-outline-variant">
                 <button
                   type="button"
                   onClick={() => setShowForgotModal(false)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl"
+                  className="px-4 py-2 text-xs font-bold text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface cursor-pointer"
                 >
                   Đóng
                 </button>
                 <button
                   type="submit"
                   disabled={resetLoading}
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-100 disabled:opacity-50"
+                  className="px-5 py-2 bg-action-add hover:bg-action-add-hover text-on-action-add font-bold text-xs disabled:opacity-50 cursor-pointer"
                 >
                   {resetLoading ? "Đang gửi..." : "Gửi email khôi phục"}
                 </button>
