@@ -8,6 +8,7 @@ function apiMiddlewarePlugin(): Plugin {
     name: "api-middleware-plugin",
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
+        res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
         try {
           const handled = await handleApiRequest(req, res);
           if (!handled) {

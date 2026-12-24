@@ -12,8 +12,26 @@ import {
   type User as FirebaseUser,
 } from "firebase/auth";
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
-import { auth, db } from "../lib/firebase";
+import { auth, db, firebaseConfig } from "../lib/firebase";
 import type { UserProfile, UserRole } from "../lib/types";
+
+let pendingRedirectResultPromise: ReturnType<typeof getRedirectResult> | null = null;
+
+function consumeRedirectResultOnce() {
+  if (!pendingRedirectResultPromise) {
+    pendingRedirectResultPromise = getRedirectResult(auth);
+  }
+  return pendingRedirectResultPromise;
+}
+
+function isSameOriginAuthDomain(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.location.host === firebaseConfig.authDomain ||
+    window.location.hostname.endsWith(".web.app") ||
+    window.location.hostname.endsWith(".firebaseapp.com")
+  );
+}
 
 export function getFirebaseErrorMessage(error: any): string {
   const code = error?.code || "";
@@ -33,7 +51,7 @@ export function getFirebaseErrorMessage(error: any): string {
     case "auth/popup-closed-by-user":
       return "Cửa sổ đăng nhập Google đã bị đóng trước khi hoàn tất.";
     case "auth/popup-blocked":
-      return "Trình duyệt đã chặn cửa sổ pop-up. Vui lòng cho phép mở pop-up để đăng nhập.";
+      return "Trình duyệt đã chặn cửa sổ pop-up Google. Hãy bấm cho phép Pop-up trên thanh địa chỉ trình duyệt rồi thử lại, hoặc đăng nhập bằng email/mật khẩu.";
     case "auth/cancelled-popup-request":
       return "Yêu cầu đăng nhập pop-up đã bị hủy.";
     case "auth/network-request-failed":
@@ -170,7 +188,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     async function initAuth() {
       try {
-        const cred = await getRedirectResult(auth);
+        const cred = await consumeRedirectResultOnce();
         if (cred?.user && active) {
           const savedRole =
             typeof window !== "undefined"
@@ -187,8 +205,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             window.sessionStorage.removeItem("lms_google_redirect_pending");
             window.sessionStorage.removeItem("lms_google_preferred_role");
             if (!auth.currentUser && active) {
+              const hostLabel = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+                ? "trên localhost"
+                : `trên ${window.location.hostname}`;
               setAuthNotice(
-                "Trình duyệt đã chặn lưu phiên sau khi chuyển hướng Google (do chặn cookie bên thứ ba trên localhost). Hãy bật cho phép Pop-up cho trang này trên thanh địa chỉ trình duyệt rồi thử lại, hoặc đăng nhập bằng email/mật khẩu."
+                `Trình duyệt đã chặn lưu phiên sau khi chuyển hướng Google (do chặn cookie bên thứ ba ${hostLabel}). Hãy bật cho phép Pop-up cho trang này trên thanh địa chỉ trình duyệt rồi thử lại, hoặc đăng nhập bằng email/mật khẩu.`
               );
             }
           }
@@ -332,8 +353,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err: any) {
       const code = err?.code || "";
       if (
-        code === "auth/popup-blocked" ||
-        code === "auth/operation-not-supported-in-this-environment"
+        (code === "auth/popup-blocked" ||
+          code === "auth/operation-not-supported-in-this-environment") &&
+        isSameOriginAuthDomain()
       ) {
         if (typeof window !== "undefined") {
           window.sessionStorage.setItem("lms_google_redirect_pending", "1");

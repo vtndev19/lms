@@ -6,6 +6,12 @@ import {
   createStudentAccountsBatch,
 } from "./adminAuthService.ts";
 import { gradeAttemptSecurely } from "./gradingService.ts";
+import {
+  hasFirebaseAdminCredentials,
+  validateOmrConfig,
+  generateOmrPdf,
+  processOmrScan,
+} from "./omrService.ts";
 
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const url = req.url?.split("?")[0];
@@ -131,6 +137,100 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       sendJson(isAuthError ? 401 : 500, {
         success: false,
         error: msg || "Lỗi khi tạo tài khoản học sinh hàng loạt",
+      });
+    }
+    return true;
+  }
+
+  // 5. Kiểm tra cấu hình thang điểm OMR (tổng điểm bắt buộc = 10)
+  if (url === "/api/omr/validate-config" && method === "POST") {
+    try {
+      const parsed = await readJsonBody();
+      const result = await validateOmrConfig(parsed.config || {});
+      sendJson(result.ok ? 200 : 400, {
+        success: result.ok,
+        ...result,
+      });
+    } catch (err: any) {
+      sendJson(500, { success: false, error: err?.message || "Lỗi kiểm tra cấu hình OMR" });
+    }
+    return true;
+  }
+
+  // 6. Sinh file PDF phiếu trắc nghiệm 2 mặt
+  if (url === "/api/omr/generate-pdf" && method === "POST") {
+    try {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        sendJson(401, { success: false, error: "Thiếu token xác thực." });
+        return true;
+      }
+      if (hasFirebaseAdminCredentials()) {
+        await verifyTeacherAuth(authHeader);
+      }
+
+      const parsed = await readJsonBody();
+      const result = await generateOmrPdf(parsed.exam || {}, parsed.candidates || []);
+      sendJson(200, {
+        success: true,
+        ...result,
+      });
+    } catch (err: any) {
+      const msg = err?.message || "";
+      const isAuthError =
+        msg.includes("Authorization") ||
+        msg.includes("Xác thực") ||
+        msg.includes("Từ chối truy cập");
+      sendJson(isAuthError ? 401 : 500, {
+        success: false,
+        error: msg || "Lỗi sinh phiếu PDF OMR",
+      });
+    }
+    return true;
+  }
+
+  // 7. Xử lý ảnh chụp phiếu trắc nghiệm bằng OpenCV OMR Engine
+  if (url === "/api/omr/process-scan" && method === "POST") {
+    try {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        sendJson(401, { success: false, error: "Thiếu token xác thực." });
+        return true;
+      }
+      let verifiedUid: string | undefined;
+      if (hasFirebaseAdminCredentials()) {
+        const verified = await verifyTeacherAuth(authHeader);
+        verifiedUid = verified.uid;
+      }
+
+      const parsed = await readJsonBody();
+      if (!parsed.examId || !parsed.imageBase64) {
+        sendJson(400, { success: false, error: "Thiếu examId hoặc imageBase64." });
+        return true;
+      }
+
+      const result = await processOmrScan({
+        examId: String(parsed.examId),
+        imageBase64: String(parsed.imageBase64),
+        config: parsed.config,
+        answerKeys: parsed.answerKeys,
+        scanId: parsed.scanId,
+        uploadedBy: verifiedUid || parsed.uploadedBy,
+        persistIfAdmin: Boolean(parsed.persistIfAdmin),
+      });
+      sendJson(result.ok ? 200 : 422, {
+        success: result.ok,
+        ...result,
+      });
+    } catch (err: any) {
+      const msg = err?.message || "";
+      const isAuthError =
+        msg.includes("Authorization") ||
+        msg.includes("Xác thực") ||
+        msg.includes("Từ chối truy cập");
+      sendJson(isAuthError ? 401 : 500, {
+        success: false,
+        error: msg || "Lỗi xử lý ảnh phiếu OMR",
       });
     }
     return true;

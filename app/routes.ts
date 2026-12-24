@@ -15,6 +15,8 @@ export default [
   route("t/exams/:id/questions", "routes/teacher/exam-questions.tsx"),
   route("t/exams/:id/files", "routes/teacher/exam-files.tsx"),
   route("t/exams/:id/results", "routes/teacher/exam-results.tsx"),
+  route("t/omr", "routes/teacher/omr-list.tsx"),
+  route("t/omr/:id", "routes/teacher/omr-detail.tsx"),
 
   // Tuyến đường Học sinh (Student)
   route("s", "routes/student/dashboard.tsx"),

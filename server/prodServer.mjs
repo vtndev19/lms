@@ -26,6 +26,29 @@ const MIME_TYPES = {
 
 const server = http.createServer(async (req, res) => {
   try {
+    // Cho phép Google OAuth popup giao tiếp với cửa sổ chính trên môi trường production
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+
+    // 0. Reverse proxy /__/auth/* & /__/firebase/* để hỗ trợ signInWithRedirect cùng origin trên custom domain
+    const rawUrl = req.url || "/";
+    if (rawUrl.startsWith("/__/auth/") || rawUrl.startsWith("/__/firebase/")) {
+      const targetUrl = `https://vj-lms.firebaseapp.com${rawUrl}`;
+      const upstream = await fetch(targetUrl, {
+        method: req.method || "GET",
+        redirect: "manual",
+      });
+      res.statusCode = upstream.status;
+      upstream.headers.forEach((value, key) => {
+        const lower = key.toLowerCase();
+        if (lower !== "transfer-encoding" && lower !== "content-encoding") {
+          res.setHeader(key, value);
+        }
+      });
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.end(buf);
+      return;
+    }
+
     // 1. Kiểm tra và phục vụ các route API nếu có
     const handled = await handleApiRequest(req, res);
     if (handled) return;

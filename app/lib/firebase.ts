@@ -6,10 +6,29 @@ const env: Record<string, string | undefined> =
   (typeof import.meta !== "undefined" && (import.meta as any).env) || 
   (typeof process !== "undefined" && (process as any).env) || {};
 
+function resolveAuthDomain(): string {
+  if (env.VITE_FIREBASE_AUTH_DOMAIN) {
+    return env.VITE_FIREBASE_AUTH_DOMAIN;
+  }
+  if (typeof window !== "undefined") {
+    const hostname = window.location.hostname;
+    // Trên Firebase Hosting production (*.web.app / *.firebaseapp.com) hoặc khi bật VITE_SAME_ORIGIN_AUTH,
+    // dùng chính host hiện tại làm authDomain để Google Redirect / Popup chạy same-origin, không bị chặn cookie bên thứ ba.
+    if (
+      hostname.endsWith(".web.app") ||
+      hostname.endsWith(".firebaseapp.com") ||
+      env.VITE_SAME_ORIGIN_AUTH === "true"
+    ) {
+      return window.location.host;
+    }
+  }
+  return "vj-lms.firebaseapp.com";
+}
+
 // Cấu hình Firebase dự án vj-lms
 export const firebaseConfig = {
   apiKey: env.VITE_FIREBASE_API_KEY || "AIzaSyD8F86j7_5QKKc_hDpVyzE7R091NIHoDCM",
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || "vj-lms.firebaseapp.com",
+  authDomain: resolveAuthDomain(),
   projectId: env.VITE_FIREBASE_PROJECT_ID || "vj-lms",
   storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || "vj-lms.firebasestorage.app",
   messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || "20653710124",

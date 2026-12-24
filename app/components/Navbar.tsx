@@ -152,6 +152,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, navbarSearch }) =>
     { to: "/t", label: "Tổng quan", icon: "dashboard", matchExact: true },
     { to: "/t/classes", label: "Lớp học", icon: "groups", matchExact: false },
     { to: "/t/exams", label: "Đề trắc nghiệm", icon: "assignment", matchExact: false },
+    { to: "/t/omr", label: "Chấm phiếu camera", icon: "document_scanner", matchExact: false },
   ];
 
   const studentLinks = [
