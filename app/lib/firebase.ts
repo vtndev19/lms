@@ -7,13 +7,10 @@ const env: Record<string, string | undefined> =
   (typeof process !== "undefined" && (process as any).env) || {};
 
 function resolveAuthDomain(): string {
-  if (env.VITE_FIREBASE_AUTH_DOMAIN) {
-    return env.VITE_FIREBASE_AUTH_DOMAIN;
-  }
   if (typeof window !== "undefined") {
     const hostname = window.location.hostname;
-    // Trên Firebase Hosting production (*.web.app / *.firebaseapp.com) hoặc khi bật VITE_SAME_ORIGIN_AUTH,
-    // dùng chính host hiện tại làm authDomain để Google Redirect / Popup chạy same-origin, không bị chặn cookie bên thứ ba.
+    // Trên Firebase Hosting (*.web.app / *.firebaseapp.com) hoặc khi bật VITE_SAME_ORIGIN_AUTH=true (trên Vercel/custom domain),
+    // dùng chính host hiện tại làm authDomain để signInWithRedirect chạy first-party, không bị chặn cookie bên thứ ba.
     if (
       hostname.endsWith(".web.app") ||
       hostname.endsWith(".firebaseapp.com") ||
@@ -21,6 +18,9 @@ function resolveAuthDomain(): string {
     ) {
       return window.location.host;
     }
+  }
+  if (env.VITE_FIREBASE_AUTH_DOMAIN) {
+    return env.VITE_FIREBASE_AUTH_DOMAIN;
   }
   return "vj-lms.firebaseapp.com";
 }

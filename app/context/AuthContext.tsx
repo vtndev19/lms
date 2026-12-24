@@ -24,6 +24,12 @@ function consumeRedirectResultOnce() {
   return pendingRedirectResultPromise;
 }
 
+function isLocalDevHost(): boolean {
+  if (typeof window === "undefined") return false;
+  const h = window.location.hostname;
+  return h === "localhost" || h === "127.0.0.1";
+}
+
 function isSameOriginAuthDomain(): boolean {
   if (typeof window === "undefined") return false;
   return (
@@ -342,11 +348,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return newProfile;
   };
 
+  const startGoogleRedirect = async (
+    provider: GoogleAuthProvider,
+    preferredRole?: UserRole
+  ): Promise<GoogleLoginResult> => {
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem("lms_google_redirect_pending", "1");
+      if (preferredRole) {
+        window.sessionStorage.setItem("lms_google_preferred_role", preferredRole);
+      } else {
+        window.sessionStorage.removeItem("lms_google_preferred_role");
+      }
+    }
+    try {
+      await signInWithRedirect(auth, provider);
+      return {
+        profile: null,
+        needsRoleSelection: false,
+        user: null,
+        redirecting: true,
+      };
+    } catch (err) {
+      if (typeof window !== "undefined") {
+        window.sessionStorage.removeItem("lms_google_redirect_pending");
+        window.sessionStorage.removeItem("lms_google_preferred_role");
+      }
+      throw err;
+    }
+  };
+
   const loginWithGoogle = async (preferredRole?: UserRole): Promise<GoogleLoginResult> => {
     setAuthNotice(null);
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
 
+    // Trên production (Vercel / Hosting): dùng trực tiếp signInWithRedirect() để không bao giờ bị trình duyệt chặn pop-up
+    if (!isLocalDevHost()) {
+      return await startGoogleRedirect(provider, preferredRole);
+    }
+
+    // Trên localhost: ưu tiên signInWithPopup() để tránh bị Chrome chặn cookie bên thứ ba khi redirect về localhost
     try {
       const cred = await signInWithPopup(auth, provider);
       return await resolveGoogleUserProfile(cred.user, preferredRole);
@@ -357,21 +398,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           code === "auth/operation-not-supported-in-this-environment") &&
         isSameOriginAuthDomain()
       ) {
-        if (typeof window !== "undefined") {
-          window.sessionStorage.setItem("lms_google_redirect_pending", "1");
-          if (preferredRole) {
-            window.sessionStorage.setItem("lms_google_preferred_role", preferredRole);
-          } else {
-            window.sessionStorage.removeItem("lms_google_preferred_role");
-          }
-        }
-        await signInWithRedirect(auth, provider);
-        return {
-          profile: null,
-          needsRoleSelection: false,
-          user: null,
-          redirecting: true,
-        };
+        return await startGoogleRedirect(provider, preferredRole);
       }
       console.warn("Lỗi đọc/ghi Firestore users Google login:", err?.message);
       throw err;
