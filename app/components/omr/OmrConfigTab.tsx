@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from "react";
 import { auth } from "../../lib/firebase";
+import { generatePaperSheetsPdfBrowser } from "../../lib/omrPdfBrowser";
 import {
   deletePaperAnswerKey,
   deletePaperCandidate,
   downloadSampleAnswerKeyTemplate,
   formatOmrUnits,
+  getOmrApiUrl,
   parseAnswerKeysFromExcel,
+  parseOmrApiJson,
   savePaperAnswerKey,
   syncPaperCandidatesFromClass,
   updatePaperExamConfig,
@@ -49,6 +52,7 @@ export function OmrConfigTab({
   const [savingCfg, setSavingCfg] = useState(false);
 
   const [syncing, setSyncing] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [newSbd, setNewSbd] = useState("");
   const [newName, setNewName] = useState("");
@@ -108,12 +112,23 @@ export function OmrConfigTab({
 
   const handleSyncCandidates = async () => {
     setSyncing(true);
+    setSyncFeedback(null);
     try {
+      if (!exam.classId) {
+        throw new Error("Bài kiểm tra chưa gắn với lớp học phần nào.");
+      }
       const res = await syncPaperCandidatesFromClass(exam.id, exam.classId);
       await onRefresh();
-      onToast("success", `Đã đồng bộ ${res.total} thí sinh (thêm mới ${res.added}).`);
+      const msg =
+        res.total === 0
+          ? "Lớp này chưa có học sinh nào được duyệt (hoặc chưa thêm học sinh vào lớp)."
+          : `Đã đồng bộ ${res.total} thí sinh (thêm mới ${res.added}).`;
+      setSyncFeedback({ type: res.total === 0 ? "error" : "success", text: msg });
+      onToast(res.total === 0 ? "error" : "success", msg);
     } catch (err: any) {
-      onToast("error", err?.message || "Không thể đồng bộ danh sách lớp.");
+      const errMsg = err?.message || "Không thể đồng bộ danh sách lớp.";
+      setSyncFeedback({ type: "error", text: errMsg });
+      onToast("error", errMsg);
     } finally {
       setSyncing(false);
     }
@@ -146,14 +161,35 @@ export function OmrConfigTab({
   const handleDownloadPdf = async (blankSheet = false) => {
     setGeneratingPdf(true);
     try {
-      const token = await auth.currentUser?.getIdToken();
-      if (!token) throw new Error("Vui lòng đăng nhập lại.");
       const listForPdf = blankSheet
         ? []
         : candidates.length > 0
           ? candidates
           : [{ sbd: "", fullName: "" }];
-      const res = await fetch("/api/omr/generate-pdf", {
+      const filename = blankSheet
+        ? "Phieu_TNTL_A4_V1.pdf"
+        : `Phieu_OMR_${exam.id.slice(0, 8)}.pdf`;
+
+      const remoteBase = (import.meta.env.VITE_OMR_API_BASE_URL || "").trim();
+      if (!remoteBase) {
+        // Chạy trực tiếp trên trình duyệt — hoạt động trên Vercel & Firebase miễn phí không cần server
+        const sheetCount = await generatePaperSheetsPdfBrowser(
+          blankSheet ? { ...exam, blankSheet: true } : exam,
+          listForPdf,
+          filename
+        );
+        onToast(
+          "success",
+          blankSheet
+            ? "Đã xuất phiếu mẫu trống TNTL-A4-V1."
+            : `Đã xuất PDF (${sheetCount} phiếu).`
+        );
+        return;
+      }
+
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error("Vui lòng đăng nhập lại.");
+      const res = await fetch(getOmrApiUrl("/api/omr/generate-pdf"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -164,7 +200,7 @@ export function OmrConfigTab({
           candidates: listForPdf,
         }),
       });
-      const data = await res.json();
+      const data = await parseOmrApiJson(res);
       if (!res.ok || !data.success || !data.pdfBase64) {
         throw new Error(data.error || "Không tạo được PDF phiếu OMR.");
       }
@@ -176,9 +212,7 @@ export function OmrConfigTab({
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = blankSheet
-        ? "Phieu_TNTL_A4_V1.pdf"
-        : `Phieu_OMR_${exam.id.slice(0, 8)}.pdf`;
+      a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
       onToast(
@@ -382,19 +416,19 @@ export function OmrConfigTab({
       </form>
 
       {/* 2. Danh sách thí sinh & In PDF Phiếu A4 */}
-      <div className="bg-white border border-slate-300 p-4 space-y-4 rounded-none">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-300 pb-3">
+      <div className="bg-white border border-slate-300 p-3 sm:p-4 space-y-4 rounded-none">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 border-b border-slate-300 pb-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900">
               Danh sách thí sinh ({candidates.length})
             </h2>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleSyncCandidates}
               disabled={syncing}
-              className="h-9 px-3 bg-slate-700 text-white text-xs font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+              className="h-9 px-3 bg-slate-700 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
               Đồng bộ từ lớp
@@ -403,7 +437,7 @@ export function OmrConfigTab({
               type="button"
               onClick={() => handleDownloadPdf(true)}
               disabled={generatingPdf}
-              className="h-9 px-3 bg-slate-200 text-slate-900 text-xs font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+              className="h-9 px-3 bg-slate-200 text-slate-900 text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               In phiếu trống (TNTL-A4-V1)
@@ -412,7 +446,7 @@ export function OmrConfigTab({
               type="button"
               onClick={() => handleDownloadPdf(false)}
               disabled={generatingPdf}
-              className="h-9 px-3 bg-[#15803D] text-white text-xs font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+              className="h-9 px-3 bg-[#15803D] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               {generatingPdf ? "Đang xuất PDF..." : "Xuất PDF theo SBD"}
@@ -420,7 +454,7 @@ export function OmrConfigTab({
           </div>
         </div>
 
-        <form onSubmit={handleAddCandidate} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+        <form onSubmit={handleAddCandidate} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           <input
             type="text"
             value={newSbd}
@@ -450,6 +484,18 @@ export function OmrConfigTab({
             Thêm thí sinh
           </button>
         </form>
+
+        {syncFeedback && (
+          <div
+            className={`px-3 py-2 border text-xs font-medium rounded-none ${
+              syncFeedback.type === "success"
+                ? "bg-[#DCFCE7] border-green-700 text-[#14532D]"
+                : "bg-[#FEE2E2] border-red-700 text-[#7F1D1D]"
+            }`}
+          >
+            {syncFeedback.text}
+          </div>
+        )}
 
         <div className="overflow-x-auto max-h-64 border border-slate-300 rounded-none">
           <table className="w-full text-left border-collapse text-xs">
@@ -500,21 +546,21 @@ export function OmrConfigTab({
       </div>
 
       {/* 3. Đáp án theo Mã đề */}
-      <div className="bg-white border border-slate-300 p-4 space-y-4 rounded-none">
+      <div className="bg-white border border-slate-300 p-3 sm:p-4 space-y-4 rounded-none">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-300 pb-3">
           <h2 className="text-sm font-bold text-slate-900">
             Đáp án theo mã đề ({answerKeys.length})
           </h2>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => downloadSampleAnswerKeyTemplate(cfg.mcCount, cfg.tfCount)}
-              className="h-9 px-3 bg-slate-200 text-slate-900 text-xs font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+              className="h-9 px-3 bg-slate-200 text-slate-900 text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               Tải mẫu Excel
             </button>
-            <label className="h-9 px-3 bg-slate-700 text-white text-xs font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer">
+            <label className="h-9 px-3 bg-slate-700 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer">
               <Upload className="w-3.5 h-3.5" />
               Nhập Excel
               <input
@@ -590,18 +636,18 @@ export function OmrConfigTab({
             <h3 className="text-xs font-semibold text-slate-900 mb-2">
               Phần I: Nhiều lựa chọn ({cfg.mcCount} câu)
             </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2">
               {Array.from({ length: cfg.mcCount }, (_, idx) => {
                 const val = keyMc[idx] || "A";
                 return (
                   <div
                     key={idx}
-                    className="flex items-center justify-between border border-slate-300 px-2 py-1.5 bg-slate-100 rounded-none"
+                    className="flex items-center justify-between border border-slate-300 px-2.5 py-2 sm:py-1.5 bg-slate-100 rounded-none"
                   >
                     <span className="font-mono tabular-nums text-xs font-bold text-slate-900">
                       C{idx + 1}
                     </span>
-                    <div className="flex gap-1">
+                    <div className="flex gap-1.5 sm:gap-1">
                       {["A", "B", "C", "D"].map((opt) => (
                         <button
                           key={opt}
@@ -613,7 +659,7 @@ export function OmrConfigTab({
                               return next;
                             })
                           }
-                          className={`w-6 h-6 text-xs font-mono font-bold rounded-none cursor-pointer ${
+                          className={`w-8 h-8 sm:w-6 sm:h-6 text-xs font-mono font-bold rounded-none cursor-pointer ${
                             val === opt
                               ? "bg-[#1D4ED8] text-white"
                               : "bg-white border border-slate-300 text-slate-900"
@@ -643,12 +689,12 @@ export function OmrConfigTab({
                 return (
                   <div
                     key={qIdx}
-                    className="border border-slate-300 p-2.5 bg-slate-100 flex items-center justify-between rounded-none"
+                    className="border border-slate-300 p-2.5 bg-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-none"
                   >
                     <span className="font-mono tabular-nums text-xs font-bold text-slate-900">
                       Câu {qIdx + 1}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {subLabels.map((lbl, sIdx) => {
                         const curr = sub[sIdx] || "T";
                         return (
@@ -666,7 +712,7 @@ export function OmrConfigTab({
                                   return next;
                                 })
                               }
-                              className={`w-7 h-6 text-xs font-mono font-bold rounded-none cursor-pointer ${
+                              className={`w-8 h-7 sm:w-7 sm:h-6 text-xs font-mono font-bold rounded-none cursor-pointer ${
                                 curr === "T"
                                   ? "bg-[#15803D] text-white"
                                   : "bg-[#DC2626] text-white"

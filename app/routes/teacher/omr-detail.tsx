@@ -100,6 +100,12 @@ export default function TeacherOmrDetailPage() {
     setToast({ type, text });
   };
 
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
   const tabs: { id: OmrTabId; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "config", label: "Cấu hình & Đáp án", icon: <Settings className="w-4 h-4" /> },
     { id: "scan", label: "Quét Camera", icon: <Camera className="w-4 h-4" /> },
@@ -116,22 +122,22 @@ export default function TeacherOmrDetailPage() {
     <ProtectedRoute allowedRole="teacher">
       <AppShell>
         <div className="min-h-screen bg-slate-100 text-slate-900">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-4">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4">
             {/* Header */}
-            <div className="bg-white border border-slate-300 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-none">
-              <div className="flex items-center gap-3">
+            <div className="bg-white border border-slate-300 p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-none">
+              <div className="flex items-center gap-3 min-w-0">
                 <Link
                   to="/t/omr"
-                  className="h-9 px-3 bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-medium inline-flex items-center gap-1 rounded-none"
+                  className="shrink-0 h-9 px-3 bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-medium inline-flex items-center gap-1 rounded-none"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   Danh sách
                 </Link>
-                <div>
-                  <h1 className="text-base sm:text-lg font-bold text-slate-900">
+                <div className="min-w-0">
+                  <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
                     {exam?.title || "Chấm phiếu camera"}
                   </h1>
-                  <div className="text-xs text-slate-600 font-mono tabular-nums">
+                  <div className="text-xs text-slate-600 font-mono tabular-nums truncate">
                     {exam?.className || exam?.classId || ""}
                   </div>
                 </div>
@@ -156,17 +162,18 @@ export default function TeacherOmrDetailPage() {
 
             {toast && (
               <div
-                className={`border px-4 py-2.5 text-sm flex items-center justify-between rounded-none ${
+                role="status"
+                className={`fixed top-4 right-4 z-50 max-w-md border px-4 py-3 text-sm flex items-start justify-between gap-3 rounded-none ${
                   toast.type === "success"
                     ? "bg-[#DCFCE7] border-green-700 text-[#14532D]"
                     : "bg-[#FEE2E2] border-red-700 text-[#7F1D1D]"
                 }`}
               >
-                <span>{toast.text}</span>
+                <span className="font-medium">{toast.text}</span>
                 <button
                   type="button"
                   onClick={() => setToast(null)}
-                  className="p-1 cursor-pointer"
+                  className="p-0.5 shrink-0 cursor-pointer"
                   aria-label="Đóng"
                 >
                   <X className="w-4 h-4" />
@@ -174,8 +181,8 @@ export default function TeacherOmrDetailPage() {
               </div>
             )}
 
-            {/* Tabs */}
-            <div className="bg-white border border-slate-300 flex flex-wrap rounded-none">
+            {/* Tabs (2x2 on mobile/tablet, 4 columns on desktop) */}
+            <div className="bg-slate-300 border border-slate-300 grid grid-cols-2 lg:grid-cols-4 gap-px rounded-none">
               {tabs.map((tab) => {
                 const active = activeTab === tab.id;
                 return (
@@ -183,16 +190,16 @@ export default function TeacherOmrDetailPage() {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`h-10 px-4 text-xs sm:text-sm font-medium inline-flex items-center gap-2 border-r border-slate-300 rounded-none cursor-pointer ${
+                    className={`min-h-10 px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-medium inline-flex items-center justify-center lg:justify-start gap-1.5 sm:gap-2 rounded-none cursor-pointer ${
                       active
                         ? "bg-slate-700 text-white"
                         : "bg-white text-slate-900 hover:bg-slate-100"
                     }`}
                   >
-                    {tab.icon}
-                    <span>{tab.label}</span>
+                    <span className="shrink-0">{tab.icon}</span>
+                    <span className="truncate">{tab.label}</span>
                     {tab.badge !== undefined && (
-                      <span className="px-1.5 py-0.5 bg-[#DC2626] text-white font-mono tabular-nums text-xs font-bold">
+                      <span className="shrink-0 px-1.5 py-0.5 bg-[#DC2626] text-white font-mono tabular-nums text-xs font-bold">
                         {tab.badge}
                       </span>
                     )}

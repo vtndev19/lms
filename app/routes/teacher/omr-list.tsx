@@ -136,19 +136,19 @@ export default function TeacherOmrListPage() {
     <ProtectedRoute allowedRole="teacher">
       <AppShell>
         <div className="min-h-screen bg-slate-100 text-slate-900">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5">
             {/* Header */}
-            <div className="bg-white border border-slate-300 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-none">
+            <div className="bg-white border border-slate-300 p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-none">
               <div>
-                <h1 className="text-lg font-bold text-slate-900">Chấm phiếu camera</h1>
+                <h1 className="text-base sm:text-lg font-bold text-slate-900">Chấm phiếu camera</h1>
                 <p className="text-xs text-slate-600 mt-0.5">Mẫu TNTL-A4-V1 • Thang 10</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                 <select
                   aria-label="Lọc theo lớp"
                   value={filterClassId}
                   onChange={(e) => setFilterClassId(e.target.value)}
-                  className="h-9 px-3 bg-white border border-slate-300 text-sm text-slate-900 rounded-none focus:outline-none focus:border-slate-700"
+                  className="h-9 px-3 bg-white border border-slate-300 text-sm text-slate-900 rounded-none focus:outline-none focus:border-slate-700 w-full sm:w-auto"
                 >
                   <option value="all">Tất cả lớp</option>
                   {classes.map((c) => (
@@ -160,7 +160,7 @@ export default function TeacherOmrListPage() {
                 <button
                   type="button"
                   onClick={handleOpenCreate}
-                  className="h-9 px-4 bg-[#1D4ED8] hover:bg-blue-800 text-white text-sm font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+                  className="h-9 px-4 bg-[#1D4ED8] hover:bg-blue-800 text-white text-sm font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer w-full sm:w-auto"
                 >
                   <Plus className="w-4 h-4" />
                   Tạo bài chấm phiếu
@@ -207,76 +207,135 @@ export default function TeacherOmrListPage() {
                 </button>
               </div>
             ) : (
-              <div className="bg-white border border-slate-300 overflow-x-auto rounded-none">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-200 border-b border-slate-300 text-xs font-semibold text-slate-900 uppercase">
-                      <th className="py-2.5 px-4">Tên bài kiểm tra</th>
-                      <th className="py-2.5 px-4">Lớp</th>
-                      <th className="py-2.5 px-4">Cấu trúc (TN / ĐS / TL)</th>
-                      <th className="py-2.5 px-4">Trạng thái</th>
-                      <th className="py-2.5 px-4 text-right">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-300 text-sm">
-                    {filteredExams.map((exam) => (
-                      <tr key={exam.id} className="hover:bg-slate-100">
-                        <td className="py-3 px-4 font-semibold text-slate-900">
-                          <Link to={`/t/omr/${exam.id}`} className="hover:underline">
+              <>
+                {/* Mobile Card List */}
+                <div className="md:hidden space-y-3">
+                  {filteredExams.map((exam) => (
+                    <div
+                      key={exam.id}
+                      className="bg-white border border-slate-300 p-3.5 space-y-2.5 rounded-none"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <Link
+                            to={`/t/omr/${exam.id}`}
+                            className="text-sm font-bold text-slate-900 hover:underline block break-words"
+                          >
                             {exam.title}
                           </Link>
-                        </td>
-                        <td className="py-3 px-4 text-slate-600">{exam.className || exam.classId}</td>
-                        <td className="py-3 px-4 font-mono tabular-nums text-xs text-slate-900">
-                          {exam.config.mcCount} TN • {exam.config.tfCount} Đ/S • {exam.config.essayMax}đ TL
-                        </td>
-                        <td className="py-3 px-4">
-                          {exam.locked ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-[#DCFCE7] text-[#14532D] rounded-none">
-                              <Lock className="w-3.5 h-3.5" />
-                              Đã chốt điểm
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-[#DBEAFE] text-[#1E3A8A] rounded-none">
-                              <LockOpen className="w-3.5 h-3.5" />
-                              Đang chấm
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="inline-flex items-center gap-2">
-                            <Link
-                              to={`/t/omr/${exam.id}`}
-                              className="h-8 px-3 bg-[#1D4ED8] text-white text-xs font-medium inline-flex items-center gap-1 rounded-none"
-                            >
-                              <FileSpreadsheet className="w-3.5 h-3.5" />
-                              Quản lý & Quét
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </Link>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(exam)}
-                              aria-label="Xóa bài"
-                              className="h-8 px-2.5 bg-[#DC2626] text-white text-xs font-medium inline-flex items-center gap-1 rounded-none cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                          <div className="text-xs text-slate-600 mt-0.5">
+                            {exam.className || exam.classId}
                           </div>
-                        </td>
+                        </div>
+                        {exam.locked ? (
+                          <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-[#DCFCE7] text-[#14532D] rounded-none">
+                            <Lock className="w-3.5 h-3.5" />
+                            Đã chốt
+                          </span>
+                        ) : (
+                          <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-[#DBEAFE] text-[#1E3A8A] rounded-none">
+                            <LockOpen className="w-3.5 h-3.5" />
+                            Đang chấm
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-mono tabular-nums text-xs text-slate-900 bg-slate-100 border border-slate-300 px-2.5 py-1.5">
+                        {exam.config.mcCount} TN • {exam.config.tfCount} Đ/S • {exam.config.essayMax}đ TL
+                      </div>
+                      <div className="flex items-center gap-2 pt-1">
+                        <Link
+                          to={`/t/omr/${exam.id}`}
+                          className="flex-1 h-9 px-3 bg-[#1D4ED8] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          Quản lý &amp; Quét
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(exam)}
+                          aria-label="Xóa bài"
+                          className="h-9 px-3 bg-[#DC2626] text-white text-xs font-medium inline-flex items-center justify-center rounded-none cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop Table */}
+                <div className="hidden md:block bg-white border border-slate-300 overflow-x-auto rounded-none">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-200 border-b border-slate-300 text-xs font-semibold text-slate-900 uppercase">
+                        <th className="py-2.5 px-4">Tên bài kiểm tra</th>
+                        <th className="py-2.5 px-4">Lớp</th>
+                        <th className="py-2.5 px-4">Cấu trúc (TN / ĐS / TL)</th>
+                        <th className="py-2.5 px-4">Trạng thái</th>
+                        <th className="py-2.5 px-4 text-right">Thao tác</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-300 text-sm">
+                      {filteredExams.map((exam) => (
+                        <tr key={exam.id} className="hover:bg-slate-100">
+                          <td className="py-3 px-4 font-semibold text-slate-900">
+                            <Link to={`/t/omr/${exam.id}`} className="hover:underline">
+                              {exam.title}
+                            </Link>
+                          </td>
+                          <td className="py-3 px-4 text-slate-600">{exam.className || exam.classId}</td>
+                          <td className="py-3 px-4 font-mono tabular-nums text-xs text-slate-900">
+                            {exam.config.mcCount} TN • {exam.config.tfCount} Đ/S • {exam.config.essayMax}đ TL
+                          </td>
+                          <td className="py-3 px-4">
+                            {exam.locked ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-[#DCFCE7] text-[#14532D] rounded-none">
+                                <Lock className="w-3.5 h-3.5" />
+                                Đã chốt điểm
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-[#DBEAFE] text-[#1E3A8A] rounded-none">
+                                <LockOpen className="w-3.5 h-3.5" />
+                                Đang chấm
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <Link
+                                to={`/t/omr/${exam.id}`}
+                                className="h-8 px-3 bg-[#1D4ED8] text-white text-xs font-medium inline-flex items-center gap-1 rounded-none"
+                              >
+                                <FileSpreadsheet className="w-3.5 h-3.5" />
+                                Quản lý &amp; Quét
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(exam)}
+                                aria-label="Xóa bài"
+                                className="h-8 px-2.5 bg-[#DC2626] text-white text-xs font-medium inline-flex items-center gap-1 rounded-none cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         </div>
 
         {/* Modal Tạo bài chấm phiếu */}
         {showCreate && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-300 w-full max-w-lg rounded-none">
-              <div className="px-4 py-3 bg-slate-200 border-b border-slate-300 flex items-center justify-between">
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
+            <div className="bg-white border border-slate-300 w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-none">
+              <div className="px-4 py-3 bg-slate-200 border-b border-slate-300 flex items-center justify-between sticky top-0">
                 <h2 className="text-sm font-bold text-slate-900">Tạo bài chấm phiếu OMR</h2>
                 <button
                   type="button"
@@ -320,7 +379,7 @@ export default function TeacherOmrListPage() {
                   </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-900 mb-1">
                       Số câu nhiều lựa chọn (0–40)
@@ -353,7 +412,7 @@ export default function TeacherOmrListPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-900 mb-1">
                       Số câu Đúng/Sai (0–8)
@@ -386,7 +445,7 @@ export default function TeacherOmrListPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-900 mb-1">
                       Điểm tối đa Tự luận
@@ -437,18 +496,18 @@ export default function TeacherOmrListPage() {
                   </p>
                 )}
 
-                <div className="pt-2 flex items-center justify-end gap-2">
+                <div className="pt-2 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setShowCreate(false)}
-                    className="h-9 px-4 bg-slate-200 text-slate-900 text-sm font-medium rounded-none cursor-pointer"
+                    className="h-9 px-4 bg-slate-200 text-slate-900 text-sm font-medium rounded-none cursor-pointer w-full sm:w-auto"
                   >
                     Hủy
                   </button>
                   <button
                     type="submit"
                     disabled={creating || !configCheck.ok}
-                    className="h-9 px-4 bg-[#1D4ED8] disabled:bg-slate-400 text-white text-sm font-medium rounded-none cursor-pointer"
+                    className="h-9 px-4 bg-[#1D4ED8] disabled:bg-slate-400 text-white text-sm font-medium rounded-none cursor-pointer w-full sm:w-auto"
                   >
                     {creating ? "Đang tạo..." : "Tạo bài"}
                   </button>

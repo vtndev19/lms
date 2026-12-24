@@ -32,6 +32,21 @@ import type {
 export const OMR_SCALE = 100_000;
 export const OMR_TARGET_TOTAL_UNITS = 10 * OMR_SCALE;
 
+export function getOmrApiUrl(path: string): string {
+  const base = (import.meta.env.VITE_OMR_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  return `${base}${path}`;
+}
+
+export async function parseOmrApiJson(res: Response): Promise<any> {
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("application/json")) {
+    throw new Error(
+      "Máy chủ hiện tại không có OMR Python Engine (/api/omr). Hãy chạy server Node/Python cục bộ (npm run dev / npm start) hoặc cấu hình VITE_OMR_API_BASE_URL."
+    );
+  }
+  return res.json();
+}
+
 export function toOmrUnits(value: string | number | null | undefined): number {
   if (value === null || value === undefined || value === "") return 0;
   const parsed = Number(String(value).trim().replace(",", "."));
@@ -342,22 +357,25 @@ export async function syncPaperCandidatesFromClass(
   };
 
   let added = 0;
-  const batch = writeBatch(db);
-  for (const stu of approvedStudents) {
-    const existingCand = byStudentId.get(stu.studentId);
-    const sbd = existingCand ? existingCand.sbd : allocateNextSbd();
-    if (!existingCand) added++;
+  for (let i = 0; i < approvedStudents.length; i += 400) {
+    const chunk = approvedStudents.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const stu of chunk) {
+      const existingCand = byStudentId.get(stu.studentId);
+      const sbd = existingCand ? existingCand.sbd : allocateNextSbd();
+      if (!existingCand) added++;
 
-    const payload: PaperCandidate = {
-      sbd,
-      studentId: stu.studentId,
-      studentCode: stu.studentCode || "",
-      fullName: stu.studentName || "Học sinh",
-      email: stu.studentEmail || "",
-    };
-    batch.set(doc(db, "paperExams", examId, "candidates", sbd), payload, { merge: true });
+      const payload: PaperCandidate = {
+        sbd,
+        studentId: stu.studentId,
+        studentCode: stu.studentCode || "",
+        fullName: stu.studentName || "Học sinh",
+        email: stu.studentEmail || "",
+      };
+      batch.set(doc(db, "paperExams", examId, "candidates", sbd), payload, { merge: true });
+    }
+    await batch.commit();
   }
-  await batch.commit();
 
   const finalList = await getPaperCandidates(examId);
   return { added, total: finalList.length, candidates: finalList };
@@ -564,7 +582,7 @@ export async function persistProcessedScanOnClient(params: {
     flags: string[];
     confidence: number;
     reading: PaperReading;
-    qr?: { e?: string; v?: string } | null;
+    qr?: { e?: string; v?: string; t?: string; raw?: string; generic?: boolean } | null;
     grading: PaperGradingResult;
     duplicateInfo?: { existingScore?: number; existingScanId?: string } | null;
     persistedByServer?: boolean;

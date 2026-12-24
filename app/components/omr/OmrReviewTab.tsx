@@ -124,7 +124,7 @@ export function OmrReviewTab({
         <div className="px-3 py-2.5 bg-slate-200 border-b border-slate-300 text-xs font-bold text-slate-900">
           Chờ rà soát ({reviewQueue.length})
         </div>
-        <div className="divide-y divide-slate-300 max-h-[600px] overflow-y-auto">
+        <div className="divide-y divide-slate-300 max-h-48 lg:max-h-[600px] overflow-y-auto">
           {reviewQueue.map((item) => {
             const active = selectedScan?.id === item.id;
             return (
@@ -158,7 +158,7 @@ export function OmrReviewTab({
 
       {/* Đối chiếu song song ảnh phiếu + dữ liệu đọc */}
       {selectedScan && editedReading && (
-        <div className="lg:col-span-9 grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <div className="lg:col-span-9 grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Ảnh phiếu gốc */}
           <div className="bg-white border border-slate-300 p-3 space-y-2 rounded-none">
             <div className="flex items-center justify-between border-b border-slate-300 pb-2">
@@ -172,7 +172,7 @@ export function OmrReviewTab({
                 {zoomed ? "Thu gọn" : "Phóng to"}
               </button>
             </div>
-            <div className="border border-slate-300 bg-slate-100 max-h-[620px] overflow-auto">
+            <div className="border border-slate-300 bg-slate-100 max-h-[45vh] md:max-h-[620px] overflow-auto">
               {selectedScan.previewImageUrl ? (
                 <img
                   src={selectedScan.previewImageUrl}
@@ -221,7 +221,7 @@ export function OmrReviewTab({
             )}
 
             {/* SBD, Mã đề, Tự luận */}
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-900 mb-1">SBD (6 số)</label>
                 <input
@@ -268,7 +268,7 @@ export function OmrReviewTab({
             {exam.config.mcCount > 0 && (
               <div className="max-h-48 overflow-y-auto border border-slate-300 p-2 space-y-1">
                 <div className="text-xs font-semibold text-slate-900 mb-1">Nhiều lựa chọn</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-1.5">
                   {Array.from({ length: exam.config.mcCount }, (_, idx) => {
                     const ans = editedReading.mc[idx] || "";
                     const isFlag = ans === "MULTI" || ans === "AMBIGUOUS";
@@ -317,10 +317,10 @@ export function OmrReviewTab({
                   return (
                     <div
                       key={qIdx}
-                      className="flex items-center justify-between border border-slate-300 px-2 py-1 bg-slate-100 text-xs font-mono"
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 border border-slate-300 px-2 py-1.5 bg-slate-100 text-xs font-mono"
                     >
                       <span>Câu {qIdx + 1}</span>
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
                         {["a", "b", "c", "d"].map((lbl, sIdx) => {
                           const v = row[sIdx] || "";
                           const isFlag = v === "MULTI" || v === "AMBIGUOUS";
@@ -368,12 +368,12 @@ export function OmrReviewTab({
               className="w-full h-9 px-3 border border-slate-300 text-xs rounded-none"
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => handleAction("reject")}
                 disabled={submitting || exam.locked}
-                className="h-9 px-3 bg-[#DC2626] disabled:bg-slate-400 text-white text-xs font-medium inline-flex items-center gap-1 rounded-none cursor-pointer"
+                className="h-9 px-3 bg-[#DC2626] disabled:bg-slate-400 text-white text-xs font-medium inline-flex items-center justify-center gap-1 rounded-none cursor-pointer w-full sm:w-auto"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 Từ chối phiếu
@@ -384,7 +384,7 @@ export function OmrReviewTab({
                   type="button"
                   onClick={() => handleAction("overwrite")}
                   disabled={submitting || exam.locked}
-                  className="h-9 px-4 bg-[#1D4ED8] disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+                  className="h-9 px-4 bg-[#1D4ED8] disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer w-full sm:w-auto"
                 >
                   <Check className="w-4 h-4" />
                   Ghi đè điểm cũ
@@ -394,7 +394,7 @@ export function OmrReviewTab({
                   type="button"
                   onClick={() => handleAction("save")}
                   disabled={submitting || exam.locked}
-                  className="h-9 px-4 bg-[#15803D] disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+                  className="h-9 px-4 bg-[#15803D] disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer w-full sm:w-auto"
                 >
                   <Check className="w-4 h-4" />
                   Xác nhận lưu

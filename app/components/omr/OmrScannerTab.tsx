@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { auth } from "../../lib/firebase";
+import { processOmrSheetInBrowser } from "../../lib/omrProcessorBrowser";
 import {
   enqueueOfflineScan,
   formatOmrUnits,
   getOfflineScansByExam,
+  getOmrApiUrl,
+  parseOmrApiJson,
   persistProcessedScanOnClient,
   removeOfflineScan,
   type OfflineQueuedScan,
@@ -237,6 +240,37 @@ export function OmrScannerTab({
     }
   }
 
+  async function runOmrDetection(scanId: string, uploadBase64: string) {
+    const remoteBase = (import.meta.env.VITE_OMR_API_BASE_URL || "").trim();
+    if (!remoteBase) {
+      return await processOmrSheetInBrowser({
+        imageSource: uploadBase64,
+        expectedExamId: exam.id,
+        config: exam.config,
+        answerKeysMap,
+      });
+    }
+
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error("Vui lòng đăng nhập lại.");
+    const res = await fetch(getOmrApiUrl("/api/omr/process-scan"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        examId: exam.id,
+        scanId,
+        uploadedBy: userId,
+        imageBase64: uploadBase64,
+        config: exam.config,
+        answerKeys: answerKeysMap,
+      }),
+    });
+    return await parseOmrApiJson(res);
+  }
+
   async function submitImagePair(uploadBase64: string, previewDataUrl: string) {
     if (exam.locked) {
       onToast("error", "Đề thi đã chốt điểm. Không thể chấm thêm.");
@@ -245,43 +279,10 @@ export function OmrScannerTab({
 
     const scanId = `scan_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    if (!navigator.onLine) {
-      await enqueueOfflineScan({
-        id: scanId,
-        examId: exam.id,
-        imageBase64: uploadBase64,
-        previewImageUrl: previewDataUrl,
-        createdAt: Date.now(),
-      });
-      await refreshQueue();
-      setLastResult({ ok: true, status: "queued" });
-      onToast("success", "Mất mạng: đã lưu phiếu vào hàng chờ Offline.");
-      return;
-    }
-
     setProcessing(true);
     try {
-      const token = await auth.currentUser?.getIdToken();
-      if (!token) throw new Error("Vui lòng đăng nhập lại.");
-
-      const res = await fetch("/api/omr/process-scan", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          examId: exam.id,
-          scanId,
-          uploadedBy: userId,
-          imageBase64: uploadBase64,
-          config: exam.config,
-          answerKeys: answerKeysMap,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
+      const data = await runOmrDetection(scanId, uploadBase64);
+      if (!data.ok || !data.reading || !data.grading) {
         setLastResult({
           ok: false,
           flags: data.flags || [],
@@ -291,12 +292,38 @@ export function OmrScannerTab({
         return;
       }
 
+      if (!navigator.onLine) {
+        await enqueueOfflineScan({
+          id: scanId,
+          examId: exam.id,
+          imageBase64: uploadBase64,
+          previewImageUrl: previewDataUrl,
+          createdAt: Date.now(),
+        });
+        await refreshQueue();
+        setLastResult({
+          ok: true,
+          status: "queued",
+          sbd: data.reading.sbd,
+          examCode: data.reading.examCode,
+          score: formatOmrUnits(data.grading.totalUnits || 0),
+        });
+        onToast("success", "Mất mạng: đã chấm tạm và lưu vào hàng chờ Offline.");
+        return;
+      }
+
       const persisted = await persistProcessedScanOnClient({
         exam,
         scanId,
         uploadedBy: userId,
         previewImageUrl: previewDataUrl,
-        scanResponse: data,
+        scanResponse: {
+          flags: data.flags,
+          confidence: data.confidence,
+          reading: data.reading,
+          qr: data.qr,
+          grading: data.grading,
+        },
       });
 
       await onRefresh();
@@ -309,7 +336,6 @@ export function OmrScannerTab({
         flags: persisted.flags,
       });
     } catch (err: any) {
-      // Lỗi mạng -> đẩy vào IndexedDB offline queue
       await enqueueOfflineScan({
         id: scanId,
         examId: exam.id,
@@ -322,7 +348,7 @@ export function OmrScannerTab({
       setLastResult({
         ok: false,
         status: "queued",
-        error: "Lỗi kết nối: đã xếp hàng chờ đồng bộ lại.",
+        error: "Lỗi kết nối Firestore: đã xếp hàng chờ đồng bộ lại.",
       });
     } finally {
       setProcessing(false);
@@ -368,39 +394,26 @@ export function OmrScannerTab({
     setSyncingQueue(true);
     let synced = 0;
     try {
-      const token = await auth.currentUser?.getIdToken();
-      if (!token) return;
-
       for (const item of items) {
         try {
-          const res = await fetch("/api/omr/process-scan", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              examId: exam.id,
-              scanId: item.id,
-              uploadedBy: userId,
-              imageBase64: item.imageBase64,
-              config: exam.config,
-              answerKeys: answerKeysMap,
-            }),
-          });
-          const data = await res.json();
-          if (res.ok && data.ok) {
+          const data = await runOmrDetection(item.id, item.imageBase64);
+          if (data.ok && data.reading && data.grading) {
             await persistProcessedScanOnClient({
               exam,
               scanId: item.id,
               uploadedBy: userId,
               previewImageUrl: item.previewImageUrl,
-              scanResponse: data,
+              scanResponse: {
+                flags: data.flags,
+                confidence: data.confidence,
+                reading: data.reading,
+                qr: data.qr,
+                grading: data.grading,
+              },
             });
             await removeOfflineScan(item.id);
             synced++;
-          } else if (res.status === 422) {
-            // Ảnh không hợp lệ (không có 4 góc/mã QR sai), xóa khỏi queue tránh treo vĩnh viễn
+          } else {
             await removeOfflineScan(item.id);
           }
         } catch {
@@ -418,18 +431,18 @@ export function OmrScannerTab({
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
       {/* Cột trái: Camera & Fallback upload */}
-      <div className="lg:col-span-7 bg-white border border-slate-300 p-4 space-y-3 rounded-none">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-3">
+      <div className="lg:col-span-7 bg-white border border-slate-300 p-3 sm:p-4 space-y-3 rounded-none">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-300 pb-3">
           <h2 className="text-sm font-bold text-slate-900">Máy ảnh quét phiếu</h2>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             {!cameraActive ? (
               <button
                 type="button"
                 onClick={startCamera}
                 disabled={exam.locked}
-                className="h-9 px-3 bg-[#1D4ED8] disabled:bg-slate-400 text-white text-xs font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+                className="h-9 px-3 bg-[#1D4ED8] disabled:bg-slate-400 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer"
               >
                 <Camera className="w-4 h-4" />
                 Mở camera sau
@@ -438,13 +451,13 @@ export function OmrScannerTab({
               <button
                 type="button"
                 onClick={stopCamera}
-                className="h-9 px-3 bg-slate-700 text-white text-xs font-medium rounded-none cursor-pointer"
+                className="h-9 px-3 bg-slate-700 text-white text-xs font-medium inline-flex items-center justify-center rounded-none cursor-pointer"
               >
                 Tắt camera
               </button>
             )}
 
-            <label className="h-9 px-3 bg-slate-200 text-slate-900 text-xs font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer">
+            <label className="h-9 px-3 bg-slate-200 text-slate-900 text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer">
               <Upload className="w-4 h-4" />
               Chọn ảnh phiếu
               <input
@@ -459,8 +472,8 @@ export function OmrScannerTab({
           </div>
         </div>
 
-        {/* Khung video dọc A4 (210x297) */}
-        <div className="relative bg-slate-900 w-full max-w-md mx-auto aspect-[210/297] border border-slate-300 overflow-hidden rounded-none">
+        {/* Khung video dọc A4 (210x297) — giới hạn chiều cao trên mobile để nút chụp luôn nằm trong tầm nhìn */}
+        <div className="relative bg-slate-900 w-full max-w-[320px] sm:max-w-md max-h-[55vh] sm:max-h-[65vh] lg:max-h-none mx-auto aspect-[210/297] border border-slate-300 overflow-hidden rounded-none">
           <video
             ref={videoRef}
             playsInline
@@ -491,26 +504,26 @@ export function OmrScannerTab({
         </div>
 
         {/* Điều khiển chụp */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-1">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2">
             <button
               type="button"
               onClick={() => setAutoCapture((p) => !p)}
               disabled={!cameraActive}
-              className={`h-9 px-3 text-xs font-medium border rounded-none cursor-pointer ${
+              className={`h-9 px-3 text-xs font-medium border inline-flex items-center justify-center rounded-none cursor-pointer ${
                 autoCapture
                   ? "bg-[#DCFCE7] border-green-700 text-[#14532D]"
                   : "bg-white border-slate-300 text-slate-900"
               }`}
             >
-              Tự động chụp: {autoCapture ? "BẬT" : "TẮT"}
+              Tự động: {autoCapture ? "BẬT" : "TẮT"}
             </button>
 
             {torchSupported && cameraActive && (
               <button
                 type="button"
                 onClick={toggleTorch}
-                className={`h-9 px-3 text-xs font-medium border inline-flex items-center gap-1 rounded-none cursor-pointer ${
+                className={`h-9 px-3 text-xs font-medium border inline-flex items-center justify-center gap-1 rounded-none cursor-pointer ${
                   torchOn
                     ? "bg-[#1D4ED8] border-blue-800 text-white"
                     : "bg-white border-slate-300 text-slate-900"
@@ -526,7 +539,7 @@ export function OmrScannerTab({
             type="button"
             onClick={handleCaptureFromCamera}
             disabled={!cameraActive || processing || exam.locked}
-            className="h-10 px-5 bg-[#15803D] disabled:bg-slate-400 text-white text-sm font-bold inline-flex items-center gap-2 rounded-none cursor-pointer"
+            className="h-10 px-5 bg-[#15803D] disabled:bg-slate-400 text-white text-sm font-bold inline-flex items-center justify-center gap-2 rounded-none cursor-pointer w-full sm:w-auto"
           >
             <Camera className="w-4 h-4" />
             {processing ? "Đang chấm..." : "Chụp & Chấm"}

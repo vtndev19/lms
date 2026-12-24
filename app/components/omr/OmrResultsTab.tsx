@@ -213,8 +213,8 @@ export function OmrResultsTab({
   return (
     <div className="space-y-5">
       {/* Thẻ KPI */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <div className="bg-white border border-slate-300 p-3 rounded-none">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
+        <div className="col-span-2 sm:col-span-1 bg-white border border-slate-300 p-3 rounded-none">
           <div className="text-xs text-slate-600">Đã chấm</div>
           <div className="text-lg font-mono tabular-nums font-bold text-slate-900">
             {stats.count} / {candidates.length}
@@ -247,23 +247,23 @@ export function OmrResultsTab({
       </div>
 
       {/* Thanh thao tác */}
-      <div className="bg-white border border-slate-300 p-3 flex flex-col md:flex-row md:items-center md:justify-between gap-3 rounded-none">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+      <div className="bg-white border border-slate-300 p-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 rounded-none">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-56">
             <Search className="w-4 h-4 text-slate-600 absolute left-2.5 top-2.5" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm SBD hoặc tên..."
-              className="h-9 pl-8 pr-3 border border-slate-300 bg-white text-xs rounded-none"
+              className="w-full h-9 pl-8 pr-3 border border-slate-300 bg-white text-xs rounded-none"
             />
           </div>
           <select
             aria-label="Lọc trạng thái"
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value as any)}
-            className="h-9 px-3 border border-slate-300 bg-white text-xs rounded-none"
+            className="w-full sm:w-auto h-9 px-3 border border-slate-300 bg-white text-xs rounded-none"
           >
             <option value="all">Tất cả ({combinedRows.length})</option>
             <option value="graded">Đã chấm ({results.length})</option>
@@ -271,12 +271,12 @@ export function OmrResultsTab({
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleRegrade}
             disabled={regrading || exam.locked || results.length === 0}
-            className="h-9 px-3 bg-slate-700 disabled:bg-slate-400 text-white text-xs font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+            className="h-9 px-3 bg-slate-700 disabled:bg-slate-400 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${regrading ? "animate-spin" : ""}`} />
             Chấm lại toàn bộ
@@ -286,7 +286,7 @@ export function OmrResultsTab({
             <button
               type="button"
               onClick={() => setShowUnlockModal(true)}
-              className="h-9 px-3 bg-[#DC2626] text-white text-xs font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+              className="h-9 px-3 bg-[#DC2626] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer"
             >
               <LockOpen className="w-3.5 h-3.5" />
               Mở chốt điểm
@@ -296,7 +296,7 @@ export function OmrResultsTab({
               type="button"
               onClick={handleLock}
               disabled={locking}
-              className="h-9 px-3 bg-[#15803D] text-white text-xs font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+              className="h-9 px-3 bg-[#15803D] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5" />
               Chốt bảng điểm
@@ -306,7 +306,7 @@ export function OmrResultsTab({
           <button
             type="button"
             onClick={() => exportPaperResultsToExcel(exam, candidates, results)}
-            className="h-9 px-3 bg-[#1D4ED8] text-white text-xs font-medium inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+            className="h-9 px-3 bg-[#1D4ED8] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Xuất Excel
@@ -314,8 +314,51 @@ export function OmrResultsTab({
         </div>
       </div>
 
-      {/* Bảng điểm thí sinh */}
-      <div className="bg-white border border-slate-300 overflow-x-auto rounded-none">
+      {/* Bảng điểm Mobile Card List */}
+      <div className="md:hidden space-y-2.5">
+        {filteredRows.length === 0 ? (
+          <div className="bg-white border border-slate-300 p-6 text-center text-xs text-slate-600 rounded-none">
+            Không có dữ liệu phù hợp
+          </div>
+        ) : (
+          filteredRows.map((row) => (
+            <div
+              key={row.sbd}
+              className="bg-white border border-slate-300 p-3 space-y-2 rounded-none"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-mono tabular-nums text-xs font-bold text-slate-900">
+                    SBD: {row.sbd} {row.result?.examCode ? `• Mã ${row.result.examCode}` : ""}
+                  </div>
+                  <div className="text-sm font-semibold text-slate-900 truncate">
+                    {row.fullName}
+                  </div>
+                </div>
+                {row.result ? (
+                  <span className="shrink-0 font-mono tabular-nums text-base font-bold text-[#14532D] bg-[#DCFCE7] px-2 py-0.5">
+                    {row.result.totalScore.toFixed(2)} đ
+                  </span>
+                ) : (
+                  <span className="shrink-0 px-2 py-0.5 bg-[#FEE2E2] text-[#7F1D1D] text-xs font-medium">
+                    Chưa có phiếu
+                  </span>
+                )}
+              </div>
+              {row.result && (
+                <div className="grid grid-cols-3 gap-1.5 text-xs font-mono tabular-nums bg-slate-100 border border-slate-300 px-2.5 py-1.5">
+                  <div>TN: {(row.result.mcUnits / OMR_SCALE).toFixed(2)}</div>
+                  <div>Đ/S: {(row.result.tfUnits / OMR_SCALE).toFixed(2)}</div>
+                  <div>TL: {(row.result.essayUnits / OMR_SCALE).toFixed(2)}</div>
+                </div>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Bảng điểm Desktop Table */}
+      <div className="hidden md:block bg-white border border-slate-300 overflow-x-auto rounded-none">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-slate-200 border-b border-slate-300 text-slate-900 uppercase">
@@ -384,8 +427,8 @@ export function OmrResultsTab({
           </h3>
           {distribution.map((b) => (
             <div key={b.label} className="grid grid-cols-12 items-center gap-2 text-xs">
-              <span className="col-span-3 font-mono tabular-nums text-slate-900">{b.label}</span>
-              <div className="col-span-7 h-4 bg-slate-200 border border-slate-300 rounded-none">
+              <span className="col-span-4 sm:col-span-3 font-mono tabular-nums text-slate-900">{b.label}</span>
+              <div className="col-span-6 sm:col-span-7 h-4 bg-slate-200 border border-slate-300 rounded-none">
                 <div
                   className="h-full bg-[#1D4ED8] rounded-none"
                   style={{ width: `${b.pct}%` }}
@@ -405,7 +448,7 @@ export function OmrResultsTab({
           {mcQuestionStats.length === 0 ? (
             <p className="text-xs text-slate-600">Chưa có dữ liệu thống kê</p>
           ) : (
-            <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 max-h-56 overflow-y-auto">
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2 max-h-56 overflow-y-auto">
               {mcQuestionStats.map((q) => (
                 <div
                   key={q.q}
