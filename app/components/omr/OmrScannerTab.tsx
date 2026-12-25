@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { auth } from "../../lib/firebase";
+import { streamPdfPagesForOmr } from "../../lib/omrPdfImport";
 import { processOmrSheetInBrowser } from "../../lib/omrProcessorBrowser";
 import {
   enqueueOfflineScan,
@@ -142,6 +143,16 @@ export function OmrScannerTab({
   }>({ sharpness: 0, brightness: 0, isReady: false });
 
   const [processing, setProcessing] = useState(false);
+  const [skipPagesWithoutQr, setSkipPagesWithoutQr] = useState(true);
+  const [batchProgress, setBatchProgress] = useState<{
+    fileName: string;
+    current: number;
+    total: number;
+    saved: number;
+    review: number;
+    skipped: number;
+    failed: number;
+  } | null>(null);
   const [offlineQueue, setOfflineQueue] = useState<OfflineQueuedScan[]>([]);
   const [syncingQueue, setSyncingQueue] = useState(false);
   const [lastResult, setLastResult] = useState<{
@@ -271,25 +282,35 @@ export function OmrScannerTab({
     return await parseOmrApiJson(res);
   }
 
-  async function submitImagePair(uploadBase64: string, previewDataUrl: string) {
+  async function submitImagePair(
+    uploadBase64: string,
+    previewDataUrl: string,
+    options?: { isBatch?: boolean }
+  ): Promise<"saved" | "review" | "queued" | "skipped_no_qr" | "error"> {
     if (exam.locked) {
-      onToast("error", "Đề thi đã chốt điểm. Không thể chấm thêm.");
-      return;
+      if (!options?.isBatch) onToast("error", "Đề thi đã chốt điểm. Không thể chấm thêm.");
+      return "error";
     }
 
     const scanId = `scan_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    setProcessing(true);
+    if (!options?.isBatch) setProcessing(true);
     try {
       const data = await runOmrDetection(scanId, uploadBase64);
       if (!data.ok || !data.reading || !data.grading) {
+        const flags: string[] = data.flags || [];
+        if (options?.isBatch && skipPagesWithoutQr && flags.includes("qr_missing")) {
+          return "skipped_no_qr";
+        }
         setLastResult({
           ok: false,
-          flags: data.flags || [],
+          flags,
           error: data.error || "Không nhận diện được phiếu OMR.",
         });
-        onToast("error", data.error || "Phiếu lỗi: chụp lại rõ 4 góc vuông.");
-        return;
+        if (!options?.isBatch) {
+          onToast("error", data.error || "Phiếu lỗi: chụp lại rõ 4 góc vuông.");
+        }
+        return "error";
       }
 
       if (!navigator.onLine) {
@@ -300,7 +321,10 @@ export function OmrScannerTab({
           previewImageUrl: previewDataUrl,
           createdAt: Date.now(),
         });
-        await refreshQueue();
+        if (!options?.isBatch) {
+          await refreshQueue();
+          onToast("success", "Mất mạng: đã chấm tạm và lưu vào hàng chờ Offline.");
+        }
         setLastResult({
           ok: true,
           status: "queued",
@@ -308,8 +332,7 @@ export function OmrScannerTab({
           examCode: data.reading.examCode,
           score: formatOmrUnits(data.grading.totalUnits || 0),
         });
-        onToast("success", "Mất mạng: đã chấm tạm và lưu vào hàng chờ Offline.");
-        return;
+        return "queued";
       }
 
       const persisted = await persistProcessedScanOnClient({
@@ -326,7 +349,9 @@ export function OmrScannerTab({
         },
       });
 
-      await onRefresh();
+      if (!options?.isBatch) {
+        await onRefresh();
+      }
       setLastResult({
         ok: true,
         status: persisted.status,
@@ -335,6 +360,7 @@ export function OmrScannerTab({
         score: formatOmrUnits(data.grading?.totalUnits || 0),
         flags: persisted.flags,
       });
+      return persisted.status === "final" ? "saved" : "review";
     } catch (err: any) {
       await enqueueOfflineScan({
         id: scanId,
@@ -344,14 +370,17 @@ export function OmrScannerTab({
         createdAt: Date.now(),
         lastError: err?.message,
       });
-      await refreshQueue();
+      if (!options?.isBatch) {
+        await refreshQueue();
+      }
       setLastResult({
         ok: false,
         status: "queued",
         error: "Lỗi kết nối Firestore: đã xếp hàng chờ đồng bộ lại.",
       });
+      return "queued";
     } finally {
-      setProcessing(false);
+      if (!options?.isBatch) setProcessing(false);
     }
   }
 
@@ -377,14 +406,105 @@ export function OmrScannerTab({
     const files = Array.from(e.target.files || []);
     e.target.value = "";
     if (files.length === 0) return;
+    if (exam.locked) {
+      onToast("error", "Đề thi đã chốt điểm. Không thể chấm thêm.");
+      return;
+    }
 
-    for (const file of files) {
+    const isSingleImage =
+      files.length === 1 &&
+      files[0].type !== "application/pdf" &&
+      !files[0].name.toLowerCase().endsWith(".pdf");
+
+    if (isSingleImage) {
       try {
-        const { uploadBase64, previewDataUrl } = await fileToResizedDataUrls(file);
+        const { uploadBase64, previewDataUrl } = await fileToResizedDataUrls(files[0]);
         await submitImagePair(uploadBase64, previewDataUrl);
       } catch (err: any) {
-        onToast("error", err?.message || `Không đọc được ảnh ${file.name}`);
+        onToast("error", err?.message || `Không đọc được ảnh ${files[0].name}`);
       }
+      return;
+    }
+
+    setProcessing(true);
+    let saved = 0;
+    let review = 0;
+    let skipped = 0;
+    let failed = 0;
+
+    const recordOutcome = (res: "saved" | "review" | "queued" | "skipped_no_qr" | "error") => {
+      if (res === "saved") saved++;
+      else if (res === "review") review++;
+      else if (res === "skipped_no_qr") skipped++;
+      else if (res === "error") failed++;
+    };
+
+    try {
+      for (const file of files) {
+        const isPdf =
+          file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+        if (isPdf) {
+          try {
+            await streamPdfPagesForOmr(file, async (page) => {
+              setBatchProgress({
+                fileName: file.name,
+                current: page.pageNumber,
+                total: page.totalPages,
+                saved,
+                review,
+                skipped,
+                failed,
+              });
+              const outcome = await submitImagePair(
+                page.uploadBase64,
+                page.previewDataUrl,
+                { isBatch: true }
+              );
+              recordOutcome(outcome);
+              setBatchProgress({
+                fileName: file.name,
+                current: page.pageNumber,
+                total: page.totalPages,
+                saved,
+                review,
+                skipped,
+                failed,
+              });
+            });
+          } catch (err: any) {
+            failed++;
+            onToast("error", err?.message || `Không đọc được tệp PDF ${file.name}`);
+          }
+        } else {
+          try {
+            setBatchProgress({
+              fileName: file.name,
+              current: saved + review + skipped + failed + 1,
+              total: files.length,
+              saved,
+              review,
+              skipped,
+              failed,
+            });
+            const { uploadBase64, previewDataUrl } = await fileToResizedDataUrls(file);
+            const outcome = await submitImagePair(uploadBase64, previewDataUrl, {
+              isBatch: true,
+            });
+            recordOutcome(outcome);
+          } catch {
+            failed++;
+          }
+        }
+      }
+
+      await refreshQueue();
+      await onRefresh();
+      onToast(
+        saved + review > 0 ? "success" : "error",
+        `Xong lô quét: ${saved} đã lưu, ${review} chờ rà soát${skipped > 0 ? `, ${skipped} bỏ qua (mặt sau)` : ""}${failed > 0 ? `, ${failed} lỗi` : ""}.`
+      );
+    } finally {
+      setProcessing(false);
     }
   }
 
@@ -459,10 +579,10 @@ export function OmrScannerTab({
 
             <label className="h-9 px-3 bg-slate-200 text-slate-900 text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer">
               <Upload className="w-4 h-4" />
-              Chọn ảnh phiếu
+              Chọn ảnh / PDF
               <input
                 type="file"
-                accept="image/*"
+                accept="image/*,.pdf,application/pdf"
                 multiple
                 disabled={exam.locked || processing}
                 onChange={handleFileSelect}
@@ -471,6 +591,55 @@ export function OmrScannerTab({
             </label>
           </div>
         </div>
+
+        <div className="flex items-center justify-between gap-2 bg-slate-100 border border-slate-300 px-3 py-2 text-xs rounded-none">
+          <label className="inline-flex items-center gap-2 cursor-pointer text-slate-900">
+            <input
+              type="checkbox"
+              checked={skipPagesWithoutQr}
+              onChange={(e) => setSkipPagesWithoutQr(e.target.checked)}
+              className="w-4 h-4 accent-[#1D4ED8] rounded-none"
+            />
+            <span>PDF scan 2 mặt: tự bỏ qua trang mặt sau không có mã QR</span>
+          </label>
+        </div>
+
+        {batchProgress && (
+          <div className="bg-white border border-slate-300 p-3 space-y-2 rounded-none">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-900 truncate">
+                {batchProgress.fileName}
+              </span>
+              <span className="font-mono tabular-nums font-bold text-[#1D4ED8] shrink-0">
+                {batchProgress.current} / {batchProgress.total}
+              </span>
+            </div>
+            <div className="h-2.5 bg-slate-200 border border-slate-300 rounded-none">
+              <div
+                className="h-full bg-[#1D4ED8] transition-all"
+                style={{
+                  width: `${Math.round(
+                    (batchProgress.current / Math.max(1, batchProgress.total)) * 100
+                  )}%`,
+                }}
+              />
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs font-mono tabular-nums">
+              <span className="px-2 py-0.5 bg-[#DCFCE7] text-[#14532D]">
+                Lưu: {batchProgress.saved}
+              </span>
+              <span className="px-2 py-0.5 bg-[#DBEAFE] text-[#1E3A8A]">
+                Rà soát: {batchProgress.review}
+              </span>
+              <span className="px-2 py-0.5 bg-slate-200 text-slate-900">
+                Bỏ qua: {batchProgress.skipped}
+              </span>
+              <span className="px-2 py-0.5 bg-[#FEE2E2] text-[#7F1D1D]">
+                Lỗi: {batchProgress.failed}
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Khung video dọc A4 (210x297) — giới hạn chiều cao trên mobile để nút chụp luôn nằm trong tầm nhìn */}
         <div className="relative bg-slate-900 w-full max-w-[320px] sm:max-w-md max-h-[55vh] sm:max-h-[65vh] lg:max-h-none mx-auto aspect-[210/297] border border-slate-300 overflow-hidden rounded-none">

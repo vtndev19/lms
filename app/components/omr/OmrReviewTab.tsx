@@ -12,7 +12,7 @@ import type {
   PaperScan,
   PaperTfSubChoice,
 } from "../../lib/types";
-import { AlertTriangle, Check, Trash2, ZoomIn, ZoomOut } from "lucide-react";
+import { AlertTriangle, Check, CheckSquare, Square, Trash2, X, ZoomIn, ZoomOut } from "lucide-react";
 
 interface Props {
   exam: PaperExam;
@@ -41,15 +41,53 @@ export function OmrReviewTab({
   );
 
   const [selectedId, setSelectedId] = useState<string>(reviewQueue[0]?.id || "");
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [editedReading, setEditedReading] = useState<PaperReading | null>(null);
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    scope: "single" | "batch";
+    action: "overwrite" | "reject";
+    count: number;
+  } | null>(null);
+  const [confirmReason, setConfirmReason] = useState("");
   const [zoomed, setZoomed] = useState(false);
 
   const selectedScan = useMemo(
     () => reviewQueue.find((s) => s.id === selectedId) || reviewQueue[0] || null,
     [reviewQueue, selectedId]
   );
+
+  useEffect(() => {
+    const validIds = new Set(reviewQueue.map((s) => s.id));
+    setCheckedIds((prev) => {
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (validIds.has(id)) next.add(id);
+      });
+      return next.size === prev.size ? prev : next;
+    });
+  }, [reviewQueue]);
+
+  const allChecked = reviewQueue.length > 0 && checkedIds.size === reviewQueue.length;
+
+  const toggleAllChecked = () => {
+    if (allChecked) {
+      setCheckedIds(new Set());
+    } else {
+      setCheckedIds(new Set(reviewQueue.map((s) => s.id)));
+    }
+  };
+
+  const toggleOneChecked = (id: string) => {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (selectedScan) {
@@ -83,7 +121,10 @@ export function OmrReviewTab({
     return evaluatePaperReading(exam.config, key, editedReading, []);
   }, [editedReading, answerKeysMap, exam.config]);
 
-  const handleAction = async (action: "save" | "overwrite" | "reject") => {
+  const handleAction = async (
+    action: "save" | "overwrite" | "reject",
+    overrideReason?: string
+  ) => {
     if (!selectedScan || !editedReading) return;
     setSubmitting(true);
     try {
@@ -95,7 +136,7 @@ export function OmrReviewTab({
         action,
         actorId,
         actorName,
-        reason: reason.trim() || undefined,
+        reason: (overrideReason ?? reason).trim() || undefined,
       });
       await onRefresh();
       onToast(
@@ -109,6 +150,89 @@ export function OmrReviewTab({
     }
   };
 
+  const handleBatchConfirm = async () => {
+    if (!confirmModal) return;
+    const { scope, action } = confirmModal;
+    const usedReason = confirmReason.trim();
+
+    if (scope === "single") {
+      setConfirmModal(null);
+      await handleAction(action, usedReason);
+      return;
+    }
+
+    const targets = reviewQueue.filter((s) => checkedIds.has(s.id));
+    if (targets.length === 0) {
+      setConfirmModal(null);
+      return;
+    }
+
+    setConfirmModal(null);
+    setSubmitting(true);
+    setBatchProgress({ done: 0, total: targets.length });
+
+    let okCount = 0;
+    let failCount = 0;
+    let firstErr = "";
+    const failedIds = new Set<string>();
+
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const scan = targets[i];
+        const readingToUse =
+          selectedScan?.id === scan.id && editedReading ? editedReading : scan.reading;
+        try {
+          await confirmScanReview({
+            exam,
+            scan,
+            editedReading: readingToUse,
+            answerKeysMap,
+            action,
+            actorId,
+            actorName,
+            reason:
+              usedReason ||
+              (action === "reject"
+                ? "Từ chối hàng loạt sau rà soát"
+                : "Ghi đè điểm cũ hàng loạt sau rà soát"),
+          });
+          okCount++;
+        } catch (err: any) {
+          failCount++;
+          failedIds.add(scan.id);
+          if (!firstErr) firstErr = err?.message || "Lỗi dữ liệu phiếu.";
+        }
+        setBatchProgress({ done: i + 1, total: targets.length });
+      }
+
+      setCheckedIds(failedIds);
+      await onRefresh();
+      if (failCount === 0) {
+        onToast(
+          "success",
+          action === "reject"
+            ? `Đã từ chối ${okCount} phiếu đã chọn.`
+            : `Đã ghi đè / lưu điểm ${okCount} phiếu đã chọn.`
+        );
+      } else {
+        onToast(
+          okCount > 0 ? "success" : "error",
+          `Hoàn tất: ${okCount} thành công, ${failCount} thất bại (${firstErr}).`
+        );
+      }
+    } finally {
+      setSubmitting(false);
+      setBatchProgress(null);
+    }
+  };
+
+  const openConfirmModal = (scope: "single" | "batch", action: "overwrite" | "reject") => {
+    const count = scope === "single" ? 1 : checkedIds.size;
+    if (count === 0) return;
+    setConfirmReason(scope === "single" ? reason : "");
+    setConfirmModal({ scope, action, count });
+  };
+
   if (reviewQueue.length === 0) {
     return (
       <div className="bg-white border border-slate-300 p-8 text-center text-sm text-slate-600 rounded-none">
@@ -118,43 +242,114 @@ export function OmrReviewTab({
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      {/* Danh sách hàng chờ */}
-      <div className="lg:col-span-3 bg-white border border-slate-300 rounded-none overflow-hidden">
-        <div className="px-3 py-2.5 bg-slate-200 border-b border-slate-300 text-xs font-bold text-slate-900">
-          Chờ rà soát ({reviewQueue.length})
+    <div className="space-y-4">
+      {/* Thanh thao tác hàng loạt */}
+      <div className="bg-white border border-slate-300 p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-none">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={toggleAllChecked}
+            disabled={submitting}
+            className="h-9 px-3 bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-semibold inline-flex items-center gap-1.5 rounded-none cursor-pointer"
+          >
+            {allChecked ? (
+              <CheckSquare className="w-4 h-4 text-[#1D4ED8]" />
+            ) : (
+              <Square className="w-4 h-4 text-slate-600" />
+            )}
+            {allChecked ? "Bỏ chọn toàn bộ" : "Chọn toàn bộ"}
+          </button>
+          <span className="font-mono tabular-nums text-xs text-slate-900">
+            Đã chọn: <strong>{checkedIds.size}</strong> / {reviewQueue.length}
+          </span>
+          {batchProgress && (
+            <span className="font-mono tabular-nums text-xs font-bold text-[#1D4ED8]">
+              Đang xử lý {batchProgress.done}/{batchProgress.total}...
+            </span>
+          )}
         </div>
-        <div className="divide-y divide-slate-300 max-h-48 lg:max-h-[600px] overflow-y-auto">
-          {reviewQueue.map((item) => {
-            const active = selectedScan?.id === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSelectedId(item.id)}
-                className={`w-full text-left p-3 space-y-1 rounded-none cursor-pointer ${
-                  active ? "bg-[#DBEAFE]" : "bg-white hover:bg-slate-100"
-                }`}
-              >
-                <div className="flex items-center justify-between font-mono text-xs font-bold text-slate-900">
-                  <span>SBD: {item.reading?.sbd || "Trống"}</span>
-                  <span>Mã {item.reading?.examCode || "---"}</span>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {(item.flags || []).slice(0, 3).map((f) => (
-                    <span
-                      key={f}
-                      className="px-1.5 py-0.5 bg-[#FEE2E2] text-[#7F1D1D] font-mono text-xs"
-                    >
-                      {f}
-                    </span>
-                  ))}
-                </div>
-              </button>
-            );
-          })}
+
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openConfirmModal("batch", "overwrite")}
+            disabled={checkedIds.size === 0 || submitting || exam.locked}
+            className="h-9 px-3 bg-[#1D4ED8] disabled:bg-slate-400 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer"
+          >
+            <Check className="w-3.5 h-3.5" />
+            Ghi đè điểm cũ ({checkedIds.size})
+          </button>
+          <button
+            type="button"
+            onClick={() => openConfirmModal("batch", "reject")}
+            disabled={checkedIds.size === 0 || submitting || exam.locked}
+            className="h-9 px-3 bg-[#DC2626] disabled:bg-slate-400 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Từ chối đã chọn ({checkedIds.size})
+          </button>
         </div>
       </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Danh sách hàng chờ */}
+        <div className="lg:col-span-3 bg-white border border-slate-300 rounded-none overflow-hidden">
+          <div className="px-3 py-2.5 bg-slate-200 border-b border-slate-300 flex items-center justify-between text-xs font-bold text-slate-900">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allChecked}
+                onChange={toggleAllChecked}
+                disabled={submitting}
+                className="w-4 h-4 accent-[#1D4ED8] rounded-none"
+              />
+              <span>Chờ rà soát ({reviewQueue.length})</span>
+            </label>
+          </div>
+          <div className="divide-y divide-slate-300 max-h-56 lg:max-h-[600px] overflow-y-auto">
+            {reviewQueue.map((item) => {
+              const active = selectedScan?.id === item.id;
+              const checked = checkedIds.has(item.id);
+              return (
+                <div
+                  key={item.id}
+                  className={`flex items-start gap-2.5 p-3 rounded-none ${
+                    active ? "bg-[#DBEAFE]" : "bg-white hover:bg-slate-100"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    aria-label={`Chọn phiếu ${item.reading?.sbd || item.id}`}
+                    checked={checked}
+                    disabled={submitting}
+                    onChange={() => toggleOneChecked(item.id)}
+                    className="mt-0.5 w-4 h-4 shrink-0 accent-[#1D4ED8] rounded-none cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(item.id)}
+                    className="flex-1 min-w-0 text-left space-y-1 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between font-mono text-xs font-bold text-slate-900">
+                      <span>SBD: {item.reading?.sbd || "Trống"}</span>
+                      <span>Mã {item.reading?.examCode || "---"}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {(item.flags || []).slice(0, 3).map((f) => (
+                        <span
+                          key={f}
+                          className="px-1.5 py-0.5 bg-[#FEE2E2] text-[#7F1D1D] font-mono text-xs"
+                        >
+                          {f}
+                        </span>
+                      ))}
+                    </div>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
 
       {/* Đối chiếu song song ảnh phiếu + dữ liệu đọc */}
       {selectedScan && editedReading && (
@@ -371,7 +566,7 @@ export function OmrReviewTab({
             <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => handleAction("reject")}
+                onClick={() => openConfirmModal("single", "reject")}
                 disabled={submitting || exam.locked}
                 className="h-9 px-3 bg-[#DC2626] disabled:bg-slate-400 text-white text-xs font-medium inline-flex items-center justify-center gap-1 rounded-none cursor-pointer w-full sm:w-auto"
               >
@@ -382,7 +577,7 @@ export function OmrReviewTab({
               {existingDuplicate ? (
                 <button
                   type="button"
-                  onClick={() => handleAction("overwrite")}
+                  onClick={() => openConfirmModal("single", "overwrite")}
                   disabled={submitting || exam.locked}
                   className="h-9 px-4 bg-[#1D4ED8] disabled:bg-slate-400 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer w-full sm:w-auto"
                 >
@@ -400,6 +595,73 @@ export function OmrReviewTab({
                   Xác nhận lưu
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      </div>
+
+      {/* Confirm Dialog */}
+      {confirmModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white border border-slate-300 w-full max-w-md rounded-none">
+            <div className="px-4 py-3 bg-slate-200 border-b border-slate-300 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                {confirmModal.action === "reject"
+                  ? "Xác nhận từ chối phiếu"
+                  : "Xác nhận ghi đè điểm cũ"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setConfirmModal(null)}
+                className="p-1 text-slate-600 hover:text-slate-900 cursor-pointer"
+                aria-label="Đóng hộp thoại"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div
+                className={`border p-3 text-xs font-medium rounded-none ${
+                  confirmModal.action === "reject"
+                    ? "bg-[#FEE2E2] border-red-700 text-[#7F1D1D]"
+                    : "bg-[#DBEAFE] border-blue-800 text-[#1E3A8A]"
+                }`}
+              >
+                {confirmModal.action === "reject"
+                  ? `Bạn chắc chắn muốn từ chối ${confirmModal.count} phiếu đã chọn?`
+                  : `Bạn chắc chắn muốn ghi đè / lưu điểm cho ${confirmModal.count} phiếu đã chọn?`}
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-900 mb-1">
+                  Ghi chú nhật ký (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  value={confirmReason}
+                  onChange={(e) => setConfirmReason(e.target.value)}
+                  placeholder="Nhập lý do xử lý..."
+                  className="w-full h-9 px-3 border border-slate-300 bg-white text-xs rounded-none"
+                />
+              </div>
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmModal(null)}
+                  className="h-9 px-4 bg-slate-200 text-slate-900 text-xs font-medium rounded-none cursor-pointer w-full sm:w-auto"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBatchConfirm}
+                  className={`h-9 px-4 text-white text-xs font-bold rounded-none cursor-pointer w-full sm:w-auto ${
+                    confirmModal.action === "reject" ? "bg-[#DC2626]" : "bg-[#1D4ED8]"
+                  }`}
+                >
+                  {confirmModal.action === "reject" ? "Xác nhận từ chối" : "Xác nhận ghi đè"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
