@@ -323,13 +323,40 @@ export async function generatePaperSheetsPdfBrowser(
   targetList.forEach((cand, idx) => {
     if (idx > 0) doc.addPage("a4", "portrait");
     const front = renderFrontCanvas(exam, cand, qrCanvas);
-    doc.addImage(front.toDataURL("image/png"), "PNG", 0, 0, PAGE_W_MM, PAGE_H_MM, undefined, "FAST");
+    doc.addImage(
+      front.toDataURL("image/jpeg", 0.92),
+      "JPEG",
+      0,
+      0,
+      PAGE_W_MM,
+      PAGE_H_MM,
+      undefined,
+      "FAST"
+    );
 
     doc.addPage("a4", "portrait");
     const back = renderBackCanvas(exam, cand);
-    doc.addImage(back.toDataURL("image/png"), "PNG", 0, 0, PAGE_W_MM, PAGE_H_MM, undefined, "FAST");
+    doc.addImage(
+      back.toDataURL("image/jpeg", 0.88),
+      "JPEG",
+      0,
+      0,
+      PAGE_W_MM,
+      PAGE_H_MM,
+      undefined,
+      "FAST"
+    );
   });
 
-  doc.save(filename);
+  const blob = doc.output("blob");
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return targetList.length;
 }

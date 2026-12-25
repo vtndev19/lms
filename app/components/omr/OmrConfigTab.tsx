@@ -560,16 +560,24 @@ export function OmrConfigTab({
               <Download className="w-3.5 h-3.5" />
               Tải mẫu Excel
             </button>
-            <label className="h-9 px-3 bg-slate-700 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer">
-              <Upload className="w-3.5 h-3.5" />
-              Nhập Excel
+            <div
+              className={`relative overflow-hidden h-9 px-3 text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none ${
+                exam.locked
+                  ? "bg-slate-300 text-slate-600 pointer-events-none"
+                  : "bg-slate-700 text-white cursor-pointer"
+              }`}
+            >
+              <Upload className="w-3.5 h-3.5 pointer-events-none shrink-0" />
+              <span className="pointer-events-none">Nhập Excel</span>
               <input
                 type="file"
                 accept=".xlsx,.xls,.csv"
+                disabled={exam.locked}
                 onChange={handleExcelUpload}
-                className="hidden"
+                aria-label="Nhập file đáp án Excel"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
               />
-            </label>
+            </div>
           </div>
         </div>
 

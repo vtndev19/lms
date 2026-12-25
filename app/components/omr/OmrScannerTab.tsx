@@ -556,7 +556,7 @@ export function OmrScannerTab({
       <div className="lg:col-span-7 bg-white border border-slate-300 p-3 sm:p-4 space-y-3 rounded-none">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-300 pb-3">
           <h2 className="text-sm font-bold text-slate-900">Máy ảnh quét phiếu</h2>
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
             {!cameraActive ? (
               <button
                 type="button"
@@ -577,18 +577,47 @@ export function OmrScannerTab({
               </button>
             )}
 
-            <label className="h-9 px-3 bg-slate-200 text-slate-900 text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none cursor-pointer">
-              <Upload className="w-4 h-4" />
-              Chọn ảnh / PDF
-              <input
-                type="file"
-                accept="image/*,.pdf,application/pdf"
-                multiple
-                disabled={exam.locked || processing}
-                onChange={handleFileSelect}
-                className="hidden"
-              />
-            </label>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2">
+              <div
+                className={`relative overflow-hidden h-9 px-3 text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none ${
+                  exam.locked || processing
+                    ? "bg-slate-300 text-slate-600 pointer-events-none"
+                    : "bg-slate-200 hover:bg-slate-300 text-slate-900 cursor-pointer"
+                }`}
+              >
+                <Upload className="w-4 h-4 pointer-events-none shrink-0" />
+                <span className="pointer-events-none">Chọn ảnh</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={exam.locked || processing}
+                  onChange={handleFileSelect}
+                  aria-label="Chọn ảnh phiếu làm bài"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+              </div>
+
+              <div
+                className={`relative overflow-hidden h-9 px-3 text-xs font-medium inline-flex items-center justify-center gap-1.5 rounded-none ${
+                  exam.locked || processing
+                    ? "bg-slate-300 text-slate-600 pointer-events-none"
+                    : "bg-slate-700 hover:bg-slate-800 text-white cursor-pointer"
+                }`}
+              >
+                <Upload className="w-4 h-4 pointer-events-none shrink-0" />
+                <span className="pointer-events-none">Tải tệp PDF</span>
+                <input
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  multiple
+                  disabled={exam.locked || processing}
+                  onChange={handleFileSelect}
+                  aria-label="Tải tệp PDF phiếu làm bài"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+              </div>
+            </div>
           </div>
         </div>
 
