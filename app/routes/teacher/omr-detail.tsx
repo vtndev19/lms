@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { LottieLoading } from "../../components/LottieLoading";
 import { OmrConfigTab } from "../../components/omr/OmrConfigTab";
 import { OmrResultsTab } from "../../components/omr/OmrResultsTab";
 import { OmrReviewTab } from "../../components/omr/OmrReviewTab";
@@ -210,8 +211,8 @@ export default function TeacherOmrDetailPage() {
 
             {/* Body */}
             {loading ? (
-              <div className="bg-white border border-slate-300 p-8 text-center text-sm text-slate-600 rounded-none">
-                Đang tải dữ liệu...
+              <div className="bg-white border border-slate-300 p-8 flex justify-center rounded-none">
+                <LottieLoading size="md" label="Đang tải dữ liệu..." />
               </div>
             ) : !exam ? (
               <div className="bg-white border border-slate-300 p-8 text-center text-sm text-[#7F1D1D] rounded-none">

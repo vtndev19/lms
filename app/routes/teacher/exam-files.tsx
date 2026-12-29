@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, Link } from "react-router";
 import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { FullPageLoading } from "../../components/LottieLoading";
 import { FileUploader } from "../../components/FileUploader";
 import { FileList } from "../../components/FileList";
 import { getExamById, uploadExamFile, deleteExamFile } from "../../lib/db";
@@ -48,11 +49,7 @@ export default function TeacherExamFilesPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-light-surface flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
-      </div>
-    );
+    return <FullPageLoading label="Đang tải tài liệu đề thi..." />;
   }
 
   return (

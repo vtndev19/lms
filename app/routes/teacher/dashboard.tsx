@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useAuth } from "../../context/AuthContext";
 import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { LottieLoading } from "../../components/LottieLoading";
 import {
   getClasses,
   getExams,
@@ -175,8 +176,8 @@ export default function TeacherDashboard() {
               </div>
 
               {loading ? (
-                <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg text-center font-label text-label-md text-light-on-surface-variant rounded-none">
-                  Đang tải...
+                <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex justify-center rounded-none">
+                  <LottieLoading size="md" label="Đang tải dữ liệu..." />
                 </div>
               ) : exams.length === 0 ? (
                 <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-xl text-center font-body text-body-md text-light-on-surface-variant rounded-none">

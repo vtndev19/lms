@@ -4,6 +4,7 @@ import { collection, query, where, onSnapshot } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { FullPageLoading, LottieLoading } from "../../components/LottieLoading";
 import {
   getExamById,
   getAttemptsByExamId,
@@ -1315,11 +1316,7 @@ export default function TeacherExamResultsPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-light-surface flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
-      </div>
-    );
+    return <FullPageLoading label="Đang tải kết quả bài thi..." />;
   }
 
   return (
@@ -1439,10 +1436,7 @@ export default function TeacherExamResultsPage() {
               {/* Thống kê tiến độ của riêng lớp này */}
               {loadingClassProgress ? (
                 <div className="flex flex-col items-center justify-center p-12 bg-light-surface-container-lowest border border-light-outline-variant">
-                  <div className="w-6 h-6 border-2 border-light-primary border-t-transparent animate-spin" />
-                  <p className="text-body-sm text-light-on-surface-variant mt-2">
-                    Đang tải danh sách học sinh của lớp {activeClass.name}...
-                  </p>
+                  <LottieLoading size="md" label={`Đang tải danh sách học sinh của lớp ${activeClass.name}...`} />
                 </div>
               ) : activeClassProgress ? (
                 <>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router";
 import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { FullPageLoading } from "../../components/LottieLoading";
 import { useAuth } from "../../context/AuthContext";
 import { FileList } from "../../components/FileList";
 import { getExamById, getAttemptsByExamId, saveAttempt } from "../../lib/db";
@@ -113,11 +114,7 @@ export default function StudentExamDetailPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-light-surface flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
-      </div>
-    );
+    return <FullPageLoading label="Đang tải đề thi..." />;
   }
 
   if (!exam) {

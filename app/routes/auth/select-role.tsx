@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Navigate, useNavigate } from "react-router";
 import { useAuth } from "../../context/AuthContext";
+import { FullPageLoading } from "../../components/LottieLoading";
 import type { UserRole } from "../../lib/types";
 import {
   GraduationCap,
@@ -26,16 +27,7 @@ export default function SelectRolePage() {
 
   // Trạng thái đang tải xác thực
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-light-surface">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin"></div>
-          <p className="text-body-sm font-semibold text-light-on-surface-variant">
-            Đang kiểm tra thông tin tài khoản...
-          </p>
-        </div>
-      </div>
-    );
+    return <FullPageLoading label="Đang kiểm tra thông tin tài khoản..." />;
   }
 
   // Chưa đăng nhập -> Chuyển về trang đăng nhập

@@ -1,6 +1,7 @@
 import React from "react";
 import { Link, Navigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
+import { FullPageLoading } from "../components/LottieLoading";
 import {
   GraduationCap,
   Sparkles,
@@ -17,14 +18,7 @@ export default function HomePage() {
   const { currentUser, userProfile, role, loading } = useAuth();
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-light-surface">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin"></div>
-          <p className="text-body-sm font-semibold text-light-on-surface-variant">Đang tải...</p>
-        </div>
-      </div>
-    );
+    return <FullPageLoading label="Đang tải..." />;
   }
 
   if (currentUser && !userProfile?.role) {

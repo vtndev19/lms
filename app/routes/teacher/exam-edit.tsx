@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router";
 import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { FullPageLoading } from "../../components/LottieLoading";
 import { useAuth } from "../../context/AuthContext";
 import { getExamById, saveExam, getClasses, distributeExamPoints } from "../../lib/db";
 import type { Exam, ClassRoom, ExamStatus, ShowAnswersPolicy } from "../../lib/types";
@@ -120,11 +121,7 @@ export default function TeacherExamEditPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-light-surface flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
-      </div>
-    );
+    return <FullPageLoading label="Đang tải cấu hình đề thi..." />;
   }
 
   return (

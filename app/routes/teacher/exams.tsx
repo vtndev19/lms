@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { LottieLoading } from "../../components/LottieLoading";
 import { useAuth } from "../../context/AuthContext";
 import { getExams, getClasses, deleteExam, getClassExamProgress } from "../../lib/db";
 import type { Exam, ClassRoom, ClassStudentSubmission } from "../../lib/types";
@@ -179,10 +180,7 @@ export default function TeacherExamsPage() {
 
           {loading ? (
             <div className="bg-light-surface-container-lowest border border-light-outline-variant flex flex-col items-center justify-center p-12">
-              <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
-              <p className="text-body-sm text-light-on-surface-variant mt-3 font-medium">
-                Đang tải danh sách đề thi từ hệ thống...
-              </p>
+              <LottieLoading size="md" label="Đang tải danh sách đề thi từ hệ thống..." />
             </div>
           ) : filtered.length === 0 ? (
             <div className="bg-light-surface-container-lowest p-12 border border-light-outline-variant text-center space-y-4">
@@ -391,10 +389,7 @@ export default function TeacherExamsPage() {
                 <div className="p-gutter-md overflow-y-auto flex-1 space-y-5">
                   {modalLoading ? (
                     <div className="flex flex-col items-center justify-center p-12">
-                      <div className="w-7 h-7 border-2 border-light-primary border-t-transparent animate-spin" />
-                      <p className="text-body-sm text-light-on-surface-variant mt-2 font-medium">
-                        Đang tải tiến độ học sinh...
-                      </p>
+                      <LottieLoading size="sm" label="Đang tải tiến độ học sinh..." />
                     </div>
                   ) : !modalClassId ? (
                     <div className="p-8 text-center text-light-on-surface-variant text-xs">

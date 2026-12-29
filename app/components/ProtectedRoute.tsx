@@ -1,6 +1,7 @@
 import React from "react";
 import { Link, Navigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
+import { FullPageLoading } from "./LottieLoading";
 import type { UserRole } from "../lib/types";
 
 interface ProtectedRouteProps {
@@ -12,14 +13,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
   const { currentUser, userProfile, role, loading } = useAuth();
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-light-surface">
-        <div className="flex flex-col items-center gap-gutter-sm">
-          <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
-          <p className="font-label text-label-md text-light-on-surface-variant">Đang tải...</p>
-        </div>
-      </div>
-    );
+    return <FullPageLoading label="Đang tải..." />;
   }
 
   if (!userProfile) {

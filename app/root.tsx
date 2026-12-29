@@ -32,6 +32,7 @@ export const links: Route.LinksFunction = () => [
 ];
 
 import { AuthProvider } from "./context/AuthContext";
+import { FullPageLoading } from "./components/LottieLoading";
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
@@ -56,14 +57,7 @@ export default function App() {
 }
 
 export function HydrateFallback() {
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-light-surface">
-      <div className="flex flex-col items-center gap-gutter-sm">
-        <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
-        <p className="font-label text-label-md text-light-on-surface-variant">Đang tải hệ thống...</p>
-      </div>
-    </div>
-  );
+  return <FullPageLoading label="Đang tải hệ thống..." />;
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {

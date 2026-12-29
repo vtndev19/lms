@@ -2,6 +2,7 @@ import React, { useEffect, useState, Suspense, lazy } from "react";
 import { useParams, useNavigate, Link } from "react-router";
 import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { FullPageLoading, LottieLoading } from "../../components/LottieLoading";
 import { QuestionRenderer } from "../../components/QuestionRenderer";
 
 const QuestionEditor = lazy(() =>
@@ -231,11 +232,7 @@ export default function TeacherExamQuestionsPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-light-surface flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
-      </div>
-    );
+    return <FullPageLoading label="Đang tải câu hỏi..." />;
   }
 
   return (
@@ -313,9 +310,8 @@ export default function TeacherExamQuestionsPage() {
             <div className="mb-gutter-md">
               <Suspense
                 fallback={
-                  <div className="bg-light-surface-container-lowest p-8 border border-light-outline-variant text-center flex flex-col items-center justify-center gap-2">
-                    <div className="w-6 h-6 border-2 border-light-primary border-t-transparent animate-spin" />
-                    <span className="text-xs text-light-on-surface-variant font-medium">Đang tải trình soạn câu hỏi...</span>
+                  <div className="bg-light-surface-container-lowest p-8 border border-light-outline-variant flex justify-center">
+                    <LottieLoading size="sm" label="Đang tải trình soạn câu hỏi..." />
                   </div>
                 }
               >
@@ -456,10 +452,9 @@ export default function TeacherExamQuestionsPage() {
           {showImportDialog && (
             <Suspense
               fallback={
-                <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center">
-                  <div className="bg-light-surface-container-lowest shadow-sm border border-slate-200 p-6 flex items-center gap-3">
-                    <div className="w-5 h-5 border-2 border-light-primary border-t-transparent animate-spin" />
-                    <span className="text-xs text-light-on-surface font-bold">Đang tải hộp thoại Import...</span>
+                <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+                  <div className="bg-light-surface-container-lowest shadow-sm border border-slate-200 p-6">
+                    <LottieLoading size="sm" label="Đang tải hộp thoại Import..." />
                   </div>
                 </div>
               }

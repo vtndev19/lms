@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
 import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { LottieLoading } from "../../components/LottieLoading";
 import { useAuth } from "../../context/AuthContext";
 import {
   getExams,
@@ -649,8 +650,8 @@ export default function StudentDashboard() {
                       </div>
                     )
                   ) : loadingClassmates ? (
-                    <div className="py-10 text-center text-body-sm text-light-on-surface-variant">
-                      Đang tải...
+                    <div className="py-10 flex justify-center">
+                      <LottieLoading size="sm" label="Đang tải danh sách lớp..." />
                     </div>
                   ) : (
                     <div className="flex flex-col gap-gutter-md">
@@ -770,8 +771,8 @@ export default function StudentDashboard() {
                 )}
 
                 {loading ? (
-                  <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg text-center font-label text-label-md text-light-on-surface-variant rounded-none">
-                    Đang tải...
+                  <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex justify-center rounded-none">
+                    <LottieLoading size="md" label="Đang tải danh sách lớp học..." />
                   </div>
                 ) : filteredClasses.length === 0 ? (
                   <div className="bg-light-surface-container-lowest border border-light-outline-variant p-gutter-xl text-center space-y-3 rounded-none">

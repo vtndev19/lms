@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { LottieLoading } from "../../components/LottieLoading";
 import { useAuth } from "../../context/AuthContext";
 import { getClasses } from "../../lib/db";
 import {
@@ -190,8 +191,8 @@ export default function TeacherOmrListPage() {
 
             {/* Danh sách bài kiểm tra giấy */}
             {loading ? (
-              <div className="bg-white border border-slate-300 p-8 text-center text-sm text-slate-600 rounded-none">
-                Đang tải danh sách...
+              <div className="bg-white border border-slate-300 p-8 flex justify-center rounded-none">
+                <LottieLoading size="md" label="Đang tải danh sách..." />
               </div>
             ) : filteredExams.length === 0 ? (
               <div className="bg-white border border-slate-300 p-8 text-center space-y-3 rounded-none">

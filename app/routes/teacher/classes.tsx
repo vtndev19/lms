@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo, useRef } from "react";
 import { useSearchParams, Link } from "react-router";
 import { AppShell } from "../../components/Navbar";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { LottieLoading } from "../../components/LottieLoading";
 import { useAuth } from "../../context/AuthContext";
 import {
   getClasses,
@@ -905,11 +906,8 @@ export default function TeacherClassesPage() {
               </div>
 
               {loading ? (
-                <div className="bg-light-surface-container-lowest border border-light-outline-variant p-12 text-center">
-                  <div className="w-7 h-7 border-2 border-light-primary border-t-transparent animate-spin mx-auto" />
-                  <p className="text-xs text-light-on-surface-variant mt-3 font-semibold">
-                    Đang tải danh sách lớp...
-                  </p>
+                <div className="bg-light-surface-container-lowest border border-light-outline-variant p-12 flex justify-center">
+                  <LottieLoading size="md" label="Đang tải danh sách lớp..." />
                 </div>
               ) : classes.length === 0 ? (
                 <div className="bg-light-surface-container-lowest p-10 border border-light-outline-variant text-center space-y-3">
@@ -1207,10 +1205,7 @@ export default function TeacherClassesPage() {
 
                   {studentsLoading ? (
                     <div className="flex flex-col items-center justify-center p-10">
-                      <div className="w-6 h-6 border-2 border-light-warning border-t-transparent animate-spin" />
-                      <p className="text-xs text-light-on-surface-variant mt-2.5 font-medium">
-                        Đang tải danh sách chờ duyệt...
-                      </p>
+                      <LottieLoading size="sm" label="Đang tải danh sách chờ duyệt..." />
                     </div>
                   ) : pendingRequests.length === 0 ? (
                     <div className="p-8 text-center space-y-2">
@@ -1378,10 +1373,7 @@ export default function TeacherClassesPage() {
               <div className="bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
                 {studentsLoading ? (
                   <div className="flex flex-col items-center justify-center p-10">
-                    <div className="w-6 h-6 border-2 border-light-primary border-t-transparent animate-spin" />
-                    <p className="text-xs text-light-on-surface-variant mt-2.5 font-medium">
-                      Đang tải danh sách học sinh...
-                    </p>
+                    <LottieLoading size="sm" label="Đang tải danh sách học sinh..." />
                   </div>
                 ) : filteredStudents.length === 0 ? (
                   <div className="p-8 text-center space-y-2.5">

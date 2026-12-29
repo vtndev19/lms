@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router";
 import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { FullPageLoading } from "../../components/LottieLoading";
 import { QuestionRenderer } from "../../components/QuestionRenderer";
 import { QuestionNav } from "../../components/QuestionNav";
 import { Timer } from "../../components/Timer";
@@ -242,16 +243,7 @@ export default function TakeExamPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-light-surface flex items-center justify-center">
-        <div className="flex flex-col items-center gap-gutter-sm">
-          <div className="w-8 h-8 border-2 border-light-primary border-t-transparent animate-spin" />
-          <p className="font-label text-label-md text-light-on-surface-variant">
-            Đang chuẩn bị đề thi...
-          </p>
-        </div>
-      </div>
-    );
+    return <FullPageLoading label="Đang chuẩn bị đề thi..." />;
   }
 
   const currentQuestion = questions[currentIndex];
